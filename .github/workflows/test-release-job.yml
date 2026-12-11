@@ -1,0 +1,14 @@
+name: Test Release Job
+on: workflow_dispatch
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: softprops/action-gh-release@v3
+        with:
+          tag_name: v0.0.0-test
+          name: v0.0.0-test
+          generate_release_notes: true
+          token: ${{ secrets.GITHUB_TOKEN }}
