@@ -241,12 +241,15 @@ defineExpose({
       ref="rootEl"
       v-bind="attrs"
       class="tr-layout"
+      :data-tr-layout-mode="mode"
       :class="{
         'tr-layout--floating': isFloating,
         'tr-layout--no-select': isFloatingInteracting,
       }"
       :style="floatingStyle"
     >
+      <div class="tr-layout__overlay-host" data-tr-floating-overlay-host />
+
       <FloatingDragBar
         v-if="shouldShowFloatingDragBar"
         :x="floatingRect.x"
@@ -279,6 +282,9 @@ defineExpose({
   --tr-layout-aside-body-transition:
     width var(--transition-duration) var(--transition-easing),
     transform var(--transition-duration) var(--transition-easing);
+  --tr-layout-aside-transition:
+    transform var(--transition-duration) var(--transition-easing),
+    visibility var(--transition-duration) var(--transition-easing);
 
   position: relative;
   box-sizing: border-box;
@@ -308,6 +314,13 @@ defineExpose({
     transition: none;
   }
 
+  &--mode-changing {
+    --tr-layout-body-transition: none;
+    --tr-layout-aside-body-transition: none;
+    --tr-layout-aside-transition: none;
+    --tr-layout-aside-content-transition: none;
+  }
+
   &--left-dock&--left-expanded {
     --left-width: var(--left-dock-width);
   }
@@ -323,6 +336,14 @@ defineExpose({
   &--right-dock&--right-rail {
     --right-width: var(--right-collapsed-width);
   }
+}
+
+.tr-layout__overlay-host {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  overflow: visible;
+  pointer-events: none;
 }
 
 .tr-layout--no-select,

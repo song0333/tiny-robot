@@ -27,6 +27,9 @@ yarn-error.log*
 *.log
 *.stackdump
 
+# Local Claude Code link to the shared skills directory
+/.claude/skills
+
 tgzs
 *.tgz
 
@@ -37,7 +40,8 @@ test-results
 
 playwright-report
 blob-report
-playwright/.cache
+**/playwright/.cache/
+**/playwright/.cache-development-mode/
 package-lock.json
 pnpm-lock.yaml
 yarn.lock

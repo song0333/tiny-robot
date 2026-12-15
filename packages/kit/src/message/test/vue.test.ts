@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { toRaw, watch } from 'vue'
 import { createVueMessageAdapter } from '../adapters/vue'
 import { createMessageEngine } from '../core/engine'
@@ -39,12 +39,14 @@ describe('createVueMessageAdapter', () => {
     expect(adapter.processingState.value).toBeUndefined()
     expect(adapter.messages.value).toHaveLength(1)
     expect(adapter.isProcessing.value).toBe(false)
+    expect(adapter.canStartTurn.value).toBe(true)
 
     await engine.sendMessage('ping')
 
     expect(adapter.requestState.value).toBe('completed')
     expect(adapter.processingState.value).toBeUndefined()
     expect(adapter.isProcessing.value).toBe(false)
+    expect(adapter.canStartTurn.value).toBe(true)
     expect(adapter.messages.value).toHaveLength(3)
     expect(adapter.messages.value[1]).toMatchObject({ role: 'user', content: 'ping' })
     expect(adapter.messages.value[2]).toMatchObject({ role: 'assistant', content: 'hello world', loading: undefined })
@@ -95,15 +97,17 @@ describe('createVueMessageAdapter', () => {
     await engine.sendMessage('ping')
     unsubscribe()
 
-    expect(subscribeSnapshots).toHaveLength(expectedMessageSnapshots.length)
-    subscribeSnapshots.forEach((snapshot, idx) => {
+    expect(subscribeSnapshots).toHaveLength(expectedMessageSnapshots.length + 1)
+    subscribeSnapshots.slice(0, expectedMessageSnapshots.length).forEach((snapshot, idx) => {
       expect(snapshot).toMatchObject(expectedMessageSnapshots[idx])
     })
 
-    expect(watchSnapshots).toHaveLength(expectedMessageSnapshots.length)
-    watchSnapshots.forEach((snapshot, idx) => {
+    expect(watchSnapshots).toHaveLength(expectedMessageSnapshots.length + 1)
+    watchSnapshots.slice(0, expectedMessageSnapshots.length).forEach((snapshot, idx) => {
       expect(snapshot).toMatchObject(expectedMessageSnapshots[idx])
     })
+    expect(subscribeSnapshots.at(-1)?.at(-1)?.metadata?.completedAt).toBeTypeOf('number')
+    expect(watchSnapshots.at(-1)?.at(-1)?.metadata?.completedAt).toBeTypeOf('number')
   })
 
   it('updates nested message content through the reactive assistant message reference', async () => {
@@ -141,5 +145,30 @@ describe('createVueMessageAdapter', () => {
 
     const distinctSnapshots = contentSnapshots.filter((content, index) => content !== contentSnapshots[index - 1])
     expect(distinctSnapshots).toEqual(['', 'hello', 'hello world'])
+  })
+
+  it('preserves attachment File objects in the response provider request body', async () => {
+    const file = new File(['attachment'], 'attachment.txt', { type: 'text/plain' })
+    const externalPayloads = [
+      {
+        source: 'attachment',
+        payload: [{ id: 'attachment-1', name: file.name, size: file.size, rawFile: file }],
+      },
+    ]
+    const responseProvider = vi.fn(mockResponseProvider('ok'))
+    const adapter = createVueMessageAdapter()
+    const engine = createMessageEngine(adapter, {
+      plugins: silentDefaultPlugins,
+      responseProvider,
+    })
+
+    await engine.send({
+      role: 'user',
+      content: 'attachment',
+      externalPayloads,
+    })
+
+    const requestMessage = responseProvider.mock.calls[0][0].messages[0]
+    expect(requestMessage.externalPayloads[0].payload[0].rawFile).toBe(file)
   })
 })

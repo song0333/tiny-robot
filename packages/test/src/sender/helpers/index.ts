@@ -26,9 +26,14 @@ export function createSenderTestHelper(page: Page) {
 
     async clearContent() {
       await this.getEditor().click()
-      await page.keyboard.press('Control+A')
+      await page.keyboard.press('ControlOrMeta+A')
       await page.keyboard.press('Delete')
-      await page.waitForTimeout(50)
+      await expect
+        .poll(async () => {
+          const content = await this.getEditor().textContent()
+          return (content ?? '').replace(/[\u200b\u00a0]/g, '').trim()
+        })
+        .toBe('')
     },
 
     async clickSubmit() {
@@ -69,6 +74,18 @@ export function createSenderTestHelper(page: Page) {
       await page.locator(selectors.toggleExternalContentBtn).click()
     },
 
+    async toggleConstrainedWidth() {
+      await page.locator(selectors.toggleConstrainedWidthBtn).click()
+    },
+
+    async toggleAttachmentsSource() {
+      await page.locator(selectors.toggleAttachmentsSourceBtn).click()
+    },
+
+    async clearAttachmentsSourceItems() {
+      await page.locator(selectors.clearAttachmentsSourceItemsBtn).click()
+    },
+
     async setSubmitType(type: 'enter' | 'ctrlEnter' | 'shiftEnter') {
       await page.locator(selectors.submitTypeSelect).selectOption(type)
     },
@@ -78,7 +95,9 @@ export function createSenderTestHelper(page: Page) {
     },
 
     async setPlaceholder(text: string) {
-      await page.locator(selectors.placeholderInput).fill(text)
+      const input = page.locator(selectors.placeholderInput)
+      await input.fill(text)
+      await expect(input).toHaveValue(text)
     },
 
     async toggleMention() {
@@ -167,6 +186,11 @@ export function createSenderTestHelper(page: Page) {
 
     async expectResultExact(text: string) {
       await expect(page.locator(selectors.resultDisplay)).toHaveText(text)
+    },
+
+    async getSubmitDetail() {
+      const detail = await page.locator(selectors.submitDetailDisplay).textContent()
+      return JSON.parse(detail ?? '{}')
     },
 
     async expectMode(mode: 'single' | 'multiple') {

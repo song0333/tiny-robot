@@ -38,11 +38,14 @@ export const BubbleProvider = BubbleProviderComp as typeof BubbleProviderComp & 
 export {
   useBubbleBoxRenderer,
   useBubbleContentRenderer,
+  useBubbleErrorRenderer,
   useBubbleEventFn,
   useBubbleStateChangeFn,
+  useAskUser,
   useMessageContent,
   useOmitMessageFields,
   useToolCall,
 } from './composables'
 export { BubbleRendererMatchPriority } from './constants'
 export { BubbleRenderers } from './renderers/allRenderers'
+export { getBubbleMessageGroups } from './messageGroups'

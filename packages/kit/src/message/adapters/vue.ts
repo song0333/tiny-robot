@@ -1,4 +1,4 @@
-import { ComputedRef, Ref, computed, isProxy, reactive, ref, toRaw } from 'vue'
+import { ComputedRef, Ref, computed, reactive, ref, toRaw } from 'vue'
 import {
   ChatMessage,
   InternalMessageState,
@@ -9,35 +9,18 @@ import {
   RequestState,
 } from '../types'
 import { createStateSubscriptionController } from './shared'
+import { copyMessageData } from '../utils'
 
 export interface VueMessageStateAdapter extends MessageStateAdapter {
   requestState: Ref<RequestState>
   processingState: Ref<RequestProcessingState | undefined>
   messages: Ref<ChatMessage[]>
   isProcessing: ComputedRef<boolean>
+  isPaused: ComputedRef<boolean>
+  canStartTurn: ComputedRef<boolean>
 }
 
 const toReactiveMessage = (message: ChatMessage) => reactive(message) as ChatMessage
-
-const toPlainValue = <T>(value: T): T => {
-  const rawValue = isProxy(value) ? toRaw(value) : value
-
-  if (Array.isArray(rawValue)) {
-    return rawValue.map((item) => toPlainValue(item)) as T
-  }
-
-  if (rawValue && typeof rawValue === 'object') {
-    const result: Record<string, unknown> = {}
-
-    for (const [key, item] of Object.entries(rawValue)) {
-      result[key] = toPlainValue(item)
-    }
-
-    return result as T
-  }
-
-  return rawValue
-}
 
 export const createVueMessageAdapter = (): VueMessageStateAdapter => {
   let initialized = false
@@ -46,6 +29,8 @@ export const createVueMessageAdapter = (): VueMessageStateAdapter => {
   const processingState = ref<RequestProcessingState | undefined>(undefined)
   const messages = ref<ChatMessage[]>([])
   const isProcessing = computed(() => requestState.value === 'processing')
+  const isPaused = computed(() => requestState.value === 'paused')
+  const canStartTurn = computed(() => requestState.value !== 'processing' && requestState.value !== 'paused')
 
   const initialize = (initialState: InternalMessageState) => {
     if (initialized) {
@@ -54,13 +39,18 @@ export const createVueMessageAdapter = (): VueMessageStateAdapter => {
 
     requestState.value = initialState.requestState
     processingState.value = initialState.processingState
-    messages.value = initialState.messages.map(toReactiveMessage)
+    messages.value = initialState.messages
     initialized = true
   }
 
   const createMessage = <T extends ChatMessage>(message: T): T => {
     return toReactiveMessage(message) as T
   }
+
+  const resolveMessage = (message: ChatMessage) =>
+    messages.value.find((item) => item === message || toRaw(item) === message || toRaw(item) === toRaw(message))
+  const getMessageIndex = (message: ChatMessage) =>
+    messages.value.findIndex((item) => item === message || toRaw(item) === message || toRaw(item) === toRaw(message))
 
   const getState = () => {
     if (!initialized) {
@@ -70,8 +60,10 @@ export const createVueMessageAdapter = (): VueMessageStateAdapter => {
     return {
       requestState: requestState.value,
       processingState: processingState.value,
-      messages: toPlainValue(messages.value),
+      messages: copyMessageData(messages.value, toRaw),
       isProcessing: isProcessing.value,
+      isPaused: isPaused.value,
+      canStartTurn: canStartTurn.value,
     } satisfies PublicMessageState
   }
 
@@ -127,8 +119,12 @@ export const createVueMessageAdapter = (): VueMessageStateAdapter => {
     processingState,
     messages,
     isProcessing,
+    isPaused,
+    canStartTurn,
     initialize,
     getState,
+    resolveMessage,
+    getMessageIndex,
     createMessage,
     mutate,
     subscribe: subscriptions.subscribe,

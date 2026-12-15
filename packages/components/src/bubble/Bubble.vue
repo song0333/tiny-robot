@@ -6,9 +6,11 @@ import {
   setupBubblePropBoxRenderer,
   setupBubblePropContentRenderer,
   setupBubbleStore,
+  useBubbleErrorRenderer,
   useBubbleMessageGroup,
   useContentResolver,
   useCopyCleanup,
+  resolveBubbleMessageContent,
 } from './composables'
 import { BUBBLE_LIST_CONTEXT_KEY } from './constants'
 import type { BubbleEvent, BubbleMessage, BubbleMessageGroup, BubbleProps, BubbleSlots } from './index.type'
@@ -17,12 +19,13 @@ const props = withDefaults(defineProps<BubbleProps>(), {
   placement: 'start',
   shape: 'corner',
   contentRenderMode: 'single',
-  contentResolver: (message: BubbleMessage) => message.content,
+  contentResolver: resolveBubbleMessageContent,
 })
 
 defineSlots<BubbleSlots>()
 
 const contentResolver = useContentResolver(() => props.contentResolver)
+const errorRenderer = useBubbleErrorRenderer()
 
 const emit = defineEmits<{
   (e: 'state-change', payload: { key: string; value: unknown; messageIndex: number; contentIndex: number }): void
@@ -48,10 +51,12 @@ const messages = computed(() => {
 const getContentItems = (message: BubbleMessage) => {
   const content = contentResolver(message)
   if (Array.isArray(content)) {
-    return content
+    return content.length > 0 ? content : [{ type: 'text', text: '' }]
   }
   return [{ type: 'text', text: content || '' }]
 }
+
+const hasMessageError = (message: BubbleMessage) => message.state?.error != null
 
 // Setup prop-level fallback renderers for responsive tracking
 setupBubblePropBoxRenderer({ fallbackBoxRenderer: () => props.fallbackBoxRenderer })
@@ -68,7 +73,7 @@ const hidden = computed(() => {
 const shouldSplitedContent = computed(() => {
   if (props.contentRenderMode === 'split' && messages.value.length === 1) {
     const content = contentResolver(messages.value.at(0)!)
-    if (Array.isArray(content)) {
+    if (Array.isArray(content) && content.length > 0) {
       return content
     }
   }
@@ -117,6 +122,11 @@ if (!isInBubbleList) {
             ></BubbleContentWrapper>
             <slot name="content-footer" :messages="messages" :role="props.role" :content-index="index"></slot>
           </BubbleBoxWrapper>
+          <component
+            v-if="errorRenderer && hasMessageError(messages.at(0)!)"
+            :is="errorRenderer"
+            :message="messages.at(0)!"
+          ></component>
         </template>
         <template v-else>
           <BubbleBoxWrapper :role="props.role" :placement="props.placement" :shape="props.shape" :messages="messages">
@@ -129,6 +139,11 @@ if (!isInBubbleList) {
                 @state-change="emit('state-change', { ...$event, messageIndex: msgIndex })"
                 @bubble-event="emit('bubble-event', { ...$event, messageIndex: msgIndex })"
               ></BubbleContentWrapper>
+              <component
+                v-if="errorRenderer && hasMessageError(message)"
+                :is="errorRenderer"
+                :message="message"
+              ></component>
             </template>
             <slot name="content-footer" :messages="messages" :role="props.role"></slot>
           </BubbleBoxWrapper>
@@ -150,9 +165,10 @@ if (!isInBubbleList) {
 
 .tr-bubble__body {
   flex: 1;
+  min-width: 0;
 
   display: grid;
-  grid-template-columns: auto 1fr; /* 左侧头像，右侧内容 */
+  grid-template-columns: auto minmax(0, 1fr); /* 左侧头像，右侧内容 */
   grid-template-rows: auto auto;
 }
 
@@ -180,7 +196,7 @@ if (!isInBubbleList) {
 
 [data-placement='end'] {
   .tr-bubble__body {
-    grid-template-columns: 1fr auto; /* 左侧内容，右侧头像 */
+    grid-template-columns: minmax(0, 1fr) auto; /* 左侧内容，右侧头像 */
 
     & > * {
       justify-self: end;

@@ -1,14 +1,26 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { TinySwitch } from '@opentiny/vue'
-import { Sender } from '@opentiny/tiny-robot'
-import type { MentionItem, TemplateItem, SenderSuggestionItem } from '@opentiny/tiny-robot'
+import { Sender, TrAttachments } from '@opentiny/tiny-robot'
+import type {
+  Attachment,
+  MentionItem,
+  SenderSubmitExtra,
+  SenderSuggestionItem,
+  StructuredData,
+  TemplateItem,
+} from '@opentiny/tiny-robot'
+
+type TemplateCaretPosition = 'before' | 'start' | 'end' | 'after'
 
 declare global {
   interface Window {
     __senderTestApi?: {
       moveCursorBeforeTemplate: (index: number) => boolean
+      moveCursorAfterTemplate: (index: number) => boolean
+      moveCursorAtTemplate: (index: number, position: TemplateCaretPosition) => boolean
       pressDeleteBeforeTemplate: (index: number) => boolean
+      setTemplateAppendTo: (value: string | HTMLElement | undefined) => void
     }
   }
 }
@@ -16,8 +28,10 @@ declare global {
 const senderRef = ref()
 const content = ref('')
 const result = ref('')
+const submitDetail = ref('')
 
 const isMultipleMode = ref(false)
+const constrainedWidth = ref(false)
 const clearable = ref(false)
 const loading = ref(false)
 const disabled = ref(false)
@@ -32,12 +46,22 @@ const enableMention = ref(false)
 const enableTemplate = ref(false)
 const enableSuggestion = ref(false)
 const templateData = ref<TemplateItem[]>([])
+const templateAppendTo = ref<string | HTMLElement | undefined>()
+const attachmentsSourceMounted = ref(false)
+const senderAttachmentItems = ref<Attachment[]>([
+  {
+    id: 'sender-attachment',
+    name: 'sender-note.txt',
+    url: 'https://example.com/files/sender-note.txt',
+    status: 'success',
+  },
+])
 
 const mode = computed(() => (isMultipleMode.value ? 'multiple' : 'single'))
 const size = computed(() => (isSmallSize.value ? 'small' : 'normal'))
 
 const componentKey = computed(() => {
-  return `${enableMention.value}-${enableTemplate.value}-${enableSuggestion.value}`
+  return `${enableMention.value}-${enableTemplate.value}-${enableSuggestion.value}-${templateAppendTo.value || 'body'}`
 })
 
 const handleModeChange = () => {
@@ -48,8 +72,15 @@ const handleSizeChange = () => {
   result.value = `尺寸切换为: ${size.value}`
 }
 
-const handleSubmit = (value: string) => {
+const handleSubmit = (...args: [string, StructuredData?, SenderSubmitExtra?]) => {
+  const [value, structuredData, extra] = args
   result.value = `提交内容: ${value}`
+  submitDetail.value = JSON.stringify({
+    argsLength: args.length,
+    textContent: value,
+    structuredData: structuredData ?? null,
+    extra: extra ?? null,
+  })
 }
 
 const handleCancel = () => {
@@ -62,6 +93,14 @@ const handleClear = () => {
 
 const handleCustomAction = () => {
   result.value = '自定义按钮被点击'
+}
+
+const handleInputPrefixAction = () => {
+  result.value = 'input-prefix 被点击'
+}
+
+const handleClearSenderAttachmentItems = () => {
+  senderAttachmentItems.value = []
 }
 
 const handleSetContent = () => {
@@ -126,6 +165,50 @@ const clearTemplate = () => {
   result.value = '已清空模板'
 }
 
+const setTemplateSelect = () => {
+  templateData.value = [
+    { type: 'text', content: '模型：' },
+    {
+      type: 'select',
+      content: '',
+      placeholder: '请选择模型',
+      options: [
+        { label: 'GPT-4', value: 'gpt-4' },
+        { label: 'DeepSeek', value: 'deepseek' },
+      ],
+    },
+  ]
+  result.value = '已设置模板选择器'
+}
+
+const setTemplateMixed = () => {
+  templateData.value = [
+    { type: 'text', content: '前缀 ' },
+    { type: 'block', content: '原值' },
+    { type: 'text', content: ' 中间 ' },
+    {
+      type: 'select',
+      content: '',
+      placeholder: '请选择模型',
+      options: [
+        { label: 'GPT-4', value: 'gpt-4' },
+        { label: 'DeepSeek', value: 'deepseek' },
+      ],
+    },
+    { type: 'text', content: ' 后缀' },
+  ]
+  result.value = '已设置混合模板'
+}
+
+const toggleTemplateAppendTo = () => {
+  templateAppendTo.value = templateAppendTo.value ? undefined : '#template-select-teleport-target'
+  result.value = templateAppendTo.value ? '模板选择器挂载到自定义容器' : '模板选择器挂载到 body'
+}
+
+const setTemplateAppendTo = (value: string | HTMLElement | undefined) => {
+  templateAppendTo.value = value
+}
+
 const mentions = ref<MentionItem[]>([
   {
     label: '小小画家',
@@ -160,7 +243,7 @@ const extensions = computed(() => {
     exts.push(Sender.mention(mentions))
   }
   if (enableTemplate.value) {
-    exts.push(Sender.template(templateData))
+    exts.push(Sender.template(templateData, { appendTo: templateAppendTo.value }))
   }
   if (enableSuggestion.value) {
     exts.push(Sender.suggestion(suggestions))
@@ -168,7 +251,7 @@ const extensions = computed(() => {
   return exts
 })
 
-const moveCursorBeforeTemplate = (index: number) => {
+const moveCursorAtTemplate = (index: number, position: TemplateCaretPosition) => {
   const exposedEditor = senderRef.value?.editor
   const editor = exposedEditor?.value ?? exposedEditor
   if (!editor) return false
@@ -176,13 +259,20 @@ const moveCursorBeforeTemplate = (index: number) => {
   let currentIndex = 0
   let templatePosition: number | null = null
 
-  editor.state.doc.descendants((node: { type: { name: string } }, pos: number) => {
+  editor.state.doc.descendants((node: { type: { name: string }; nodeSize: number }, pos: number) => {
     if (node.type.name === 'templateBlock') {
-      if (currentIndex === index) {
-        templatePosition = pos
+      const matches = currentIndex === index
+      currentIndex += 1
+      if (matches) {
+        const positions = {
+          before: pos,
+          start: pos + 1,
+          end: pos + node.nodeSize - 1,
+          after: pos + node.nodeSize,
+        }
+        templatePosition = positions[position]
         return false
       }
-      currentIndex += 1
     }
     return true
   })
@@ -192,13 +282,14 @@ const moveCursorBeforeTemplate = (index: number) => {
   editor.commands.setTextSelection(templatePosition)
   editor.commands.focus(templatePosition)
 
-  return editor.state.selection.$from.nodeAfter?.type?.name === 'templateBlock'
+  const selection = editor.state.selection
+  return selection.empty && selection.from === templatePosition
 }
 
 const pressDeleteBeforeTemplate = (index: number) => {
   const exposedEditor = senderRef.value?.editor
   const editor = exposedEditor?.value ?? exposedEditor
-  if (!editor || !moveCursorBeforeTemplate(index)) return false
+  if (!editor || !moveCursorAtTemplate(index, 'before')) return false
 
   const deleteEvent = new KeyboardEvent('keydown', {
     key: 'Delete',
@@ -211,8 +302,11 @@ const pressDeleteBeforeTemplate = (index: number) => {
 
 onMounted(() => {
   window.__senderTestApi = {
-    moveCursorBeforeTemplate,
+    moveCursorBeforeTemplate: (index) => moveCursorAtTemplate(index, 'before'),
+    moveCursorAfterTemplate: (index) => moveCursorAtTemplate(index, 'after'),
+    moveCursorAtTemplate,
     pressDeleteBeforeTemplate,
+    setTemplateAppendTo,
   }
 })
 
@@ -264,6 +358,20 @@ onBeforeUnmount(() => {
             <tiny-switch data-testid="toggle-external-content-btn" v-model="hasExternalContent"></tiny-switch>
           </div>
           <div class="control-item">
+            <label>constrainedWidth:</label>
+            <tiny-switch data-testid="toggle-constrained-width-btn" v-model="constrainedWidth"></tiny-switch>
+          </div>
+          <div class="control-item">
+            <label>attachmentsSource:</label>
+            <tiny-switch data-testid="toggle-attachments-source-btn" v-model="attachmentsSourceMounted"></tiny-switch>
+          </div>
+          <div class="control-item">
+            <label>attachmentsItems:</label>
+            <button data-testid="clear-attachments-source-items-btn" @click="handleClearSenderAttachmentItems">
+              clear
+            </button>
+          </div>
+          <div class="control-item">
             <label>submitType:</label>
             <select data-testid="submit-type-select" v-model="submitType">
               <option value="enter">enter</option>
@@ -277,7 +385,7 @@ onBeforeUnmount(() => {
           </div>
           <div class="control-item">
             <label>placeholder:</label>
-            <input data-testid="placeholder-input" type="text" v-model="placeholder" />
+            <textarea data-testid="placeholder-input" v-model="placeholder"></textarea>
           </div>
         </div>
       </fieldset>
@@ -292,6 +400,10 @@ onBeforeUnmount(() => {
           <div class="control-item">
             <label>template:</label>
             <tiny-switch data-testid="toggle-template-btn" v-model="enableTemplate"></tiny-switch>
+          </div>
+          <div class="control-item">
+            <label>template appendTo:</label>
+            <button data-testid="toggle-template-append-to-btn" @click="toggleTemplateAppendTo">切换</button>
           </div>
           <div class="control-item">
             <label>suggestion:</label>
@@ -318,6 +430,8 @@ onBeforeUnmount(() => {
           <button data-testid="set-template-simple-btn" @click="setTemplateSimple">简单模板</button>
           <button data-testid="set-template-empty-btn" @click="setTemplateEmpty">空模板块</button>
           <button data-testid="set-template-multiple-btn" @click="setTemplateMultiple">多模板块</button>
+          <button data-testid="set-template-mixed-btn" @click="setTemplateMixed">混合模板</button>
+          <button data-testid="set-template-select-btn" @click="setTemplateSelect">模板选择器</button>
           <button data-testid="clear-template-btn" @click="clearTemplate">清空模板</button>
         </div>
       </fieldset>
@@ -325,32 +439,64 @@ onBeforeUnmount(() => {
       <p v-show="result" class="result-display" data-testid="result-display">
         {{ result }}
       </p>
+      <p v-show="submitDetail" class="result-display" data-testid="submit-detail-display">
+        {{ submitDetail }}
+      </p>
     </div>
 
-    <Sender
-      :key="componentKey"
-      ref="senderRef"
-      v-model="content"
-      data-testid="test-sender"
-      :mode="mode"
-      :size="size"
-      :clearable="clearable"
-      :loading="loading"
-      :disabled="disabled"
-      :extensions="extensions"
-      :max-length="maxLength"
-      :show-word-limit="showWordLimit"
-      :placeholder="placeholder"
-      :submit-type="submitType"
-      :has-external-content="hasExternalContent"
-      @submit="handleSubmit"
-      @cancel="handleCancel"
-      @clear="handleClear"
-    >
-      <template #footer>
-        <button data-testid="custom-footer-btn" @click="handleCustomAction">自定义按钮</button>
-      </template>
-    </Sender>
+    <div :class="{ 'sender-width-constraint': constrainedWidth }">
+      <Sender
+        :key="componentKey"
+        ref="senderRef"
+        v-model="content"
+        data-testid="test-sender"
+        :mode="mode"
+        :size="size"
+        :clearable="clearable"
+        :loading="loading"
+        :disabled="disabled"
+        :extensions="extensions"
+        :max-length="maxLength"
+        :show-word-limit="showWordLimit"
+        :placeholder="placeholder"
+        :submit-type="submitType"
+        :has-external-content="hasExternalContent"
+        @submit="handleSubmit"
+        @cancel="handleCancel"
+        @clear="handleClear"
+      >
+        <template v-if="attachmentsSourceMounted" #header>
+          <TrAttachments v-model:items="senderAttachmentItems" variant="card" />
+        </template>
+
+        <template #input-prefix>
+          <button data-testid="input-prefix-btn" type="button" @click="handleInputPrefixAction">需求</button>
+        </template>
+
+        <template #footer>
+          <button data-testid="custom-footer-btn" @click="handleCustomAction">自定义按钮</button>
+        </template>
+
+        <template #actions-inline="{ insert, disabled, loading, hasContent }">
+          <button
+            data-testid="actions-inline-btn"
+            type="button"
+            :disabled="disabled || loading"
+            :data-has-content="hasContent"
+            @mousedown.prevent
+            @click="insert('插入')"
+          >
+            单行操作
+          </button>
+        </template>
+
+        <template #footer-right>
+          <button data-testid="footer-right-btn" type="button">多行操作</button>
+        </template>
+      </Sender>
+    </div>
+
+    <div id="template-select-teleport-target" data-testid="template-select-teleport-target"></div>
   </div>
 </template>
 
@@ -397,5 +543,14 @@ onBeforeUnmount(() => {
 .result-display {
   margin: 0;
   word-break: break-all;
+}
+
+#template-select-teleport-target {
+  position: relative;
+}
+
+.sender-width-constraint {
+  width: 320px;
+  max-width: 100%;
 }
 </style>

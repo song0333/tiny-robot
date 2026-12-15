@@ -117,9 +117,7 @@ const asideClass = computed(() => [
     pointer-events: none;
     box-shadow: var(--tr-layout-panel-shadow);
     will-change: transform;
-    transition:
-      transform var(--transition-duration) var(--transition-easing),
-      visibility var(--transition-duration) var(--transition-easing);
+    transition: var(--tr-layout-aside-transition);
 
     &.tr-layout__aside--left {
       left: 0;
@@ -157,7 +155,7 @@ const asideClass = computed(() => [
 }
 
 .tr-layout__aside--drawer .tr-layout__aside-body {
-  width: var(--tr-layout-drawer-width, var(--tr-layout-aside-expanded-width));
+  width: 100%;
 }
 
 .tr-layout__aside--dock .tr-layout__aside-body {

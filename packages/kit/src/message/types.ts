@@ -7,6 +7,14 @@ import {
   ChatCompletionMessageToolCall,
 } from 'openai/resources'
 import type { AsyncStreamableResult, MaybePromise } from '../types'
+import type { TraceSink } from '../trace/completionTraceTypes'
+import type { ChatTokenUsage } from './usage'
+
+export type { ChatTokenUsage }
+export type ChatCompletionWithUsage = Omit<ChatCompletion, 'usage'> & { usage?: ChatTokenUsage | null }
+export type ChatCompletionChunkWithUsage = Omit<ChatCompletionChunk, 'usage'> & { usage?: ChatTokenUsage | null }
+export type ChatResponseChunk = ChatCompletionWithUsage | ChatCompletionChunkWithUsage
+export type ChatResponseChoice = ChatResponseChunk['choices'][number]
 
 export type DeepReadonly<T> = T extends (...args: any[]) => any
   ? T
@@ -17,8 +25,21 @@ export type DeepReadonly<T> = T extends (...args: any[]) => any
       : T
 
 // Define different states for the request process
-export type RequestState = 'idle' | 'processing' | 'completed' | 'aborted' | 'error'
+export type RequestState = 'idle' | 'processing' | 'completed' | 'paused' | 'aborted' | 'error'
 export type RequestProcessingState = 'requesting' | 'completing' | string
+
+export type MessagePluginCommandHandler = (
+  payload: unknown,
+  context: BasePluginContext & {
+    appendMessage: (message: ChatMessage | ChatMessage[]) => void
+    requestNext: () => void
+    /**
+     * Starts the paused-turn resume lifecycle once. Commands that execute work
+     * before the next model request should call this before their side effects.
+     */
+    resumeTurn: () => Promise<void>
+  },
+) => MaybePromise<unknown>
 
 export type ChatMessage<
   Metadata extends object = Record<string, unknown>,
@@ -37,7 +58,7 @@ export interface MessageRequestBody {
   [key: string]: any
 }
 
-export type ResponseProvider<T extends ChatCompletion | ChatCompletionChunk = ChatCompletion | ChatCompletionChunk> = (
+export type ResponseProvider<T extends ChatResponseChunk = ChatResponseChunk> = (
   requestBody: MessageRequestBody,
   abortSignal: AbortSignal,
 ) => AsyncStreamableResult<T>
@@ -47,6 +68,8 @@ export interface PublicMessageState {
   processingState?: RequestProcessingState
   messages: ChatMessage[]
   isProcessing: boolean
+  isPaused: boolean
+  canStartTurn: boolean
 }
 
 export interface InternalMessageState {
@@ -56,6 +79,7 @@ export interface InternalMessageState {
 }
 
 export interface MessageRuntime {
+  turnId: string | null
   currentTurn: ChatMessage[]
   customContext: Record<string, unknown>
   abortController: AbortController | null
@@ -68,8 +92,11 @@ export interface MessageEngine {
   subscribe(kinds: MessageUpdateKinds, listener: (state: PublicMessageState) => void): () => void
   sendMessage(content: string): Promise<void>
   send(...msgs: ChatMessage[]): Promise<void>
+  rerun(target: ChatMessage, replacement?: ChatMessage): Promise<boolean>
   abort(): Promise<void>
   setResponseProvider(provider: ResponseProvider): void
+  dispatchCommand<Result = unknown>(command: string, payload?: unknown): Promise<Result>
+  dispose(): void
 }
 
 export type MessageUpdateKind = 'messages' | 'requestState'
@@ -90,6 +117,8 @@ export interface MutateMessageStateFn {
 export interface MessageStateAdapter {
   initialize(initialState: InternalMessageState): void
   getState(): PublicMessageState
+  resolveMessage?(message: ChatMessage): ChatMessage | undefined
+  getMessageIndex?(message: ChatMessage): number
   /**
    * 创建一条适配当前运行时的消息对象。
    *
@@ -130,6 +159,8 @@ export interface BasePluginContext {
   mutate: MutateMessageStateFn
   abortSignal: AbortSignal
   currentTurn: ChatMessage[]
+  /** 当前对话回合 ID；用于插件保存或恢复回合级状态。 */
+  turnId: string | null
   /**
    * 当前 engine 中已注册的插件列表。
    *
@@ -141,13 +172,37 @@ export interface BasePluginContext {
   setCustomContext: (data: Record<string, unknown>) => void
 }
 
+export interface MessageEngineInitContext {
+  /** 引擎初始化时当前可用的消息历史。 */
+  initialMessages: ChatMessage[]
+  requestState: RequestState
+  processingState?: RequestProcessingState
+  turnId: string | null
+  currentTurn: ChatMessage[]
+  customContext: Record<string, unknown>
+  plugins: readonly MessageEnginePlugin[]
+  /** 设置初始化后继续使用的 turn 标识。 */
+  setTurnId: (turnId: string | null) => void
+  /** 设置初始化后继续使用的 turn 消息引用。 */
+  setCurrentTurn: (messages: ChatMessage[]) => void
+  /** 合并初始化阶段的插件上下文。 */
+  setCustomContext: (data: Record<string, unknown>) => void
+  /** 设置初始化后的请求状态。 */
+  setRequestState: (state: RequestState, processingState?: RequestProcessingState) => void
+}
+
 export interface BeforeRequestContext extends BasePluginContext {
   requestBody: MessageRequestBody
 }
 
+export interface RequestPreparedContext extends BasePluginContext {
+  /** An isolated request snapshot; mutations cannot affect other observers or the Provider. */
+  readonly requestBody: DeepReadonly<MessageRequestBody>
+}
+
 export interface AfterRequestContext extends BasePluginContext {
   currentMessage: DeepReadonly<ChatMessage>
-  lastChoice?: ChatCompletion.Choice | ChatCompletionChunk.Choice
+  lastChoice?: ChatResponseChoice
   /**
    * 使用 appendMessage 函数追加消息，可触发消息更新通知。
    */
@@ -164,8 +219,13 @@ export interface CompletionChunkContext extends BasePluginContext {
    * 使用 updateCurrentMessage 函数修改当前消息，才能正常触发消息更新通知。
    */
   updateCurrentMessage: (recipe: (message: ChatMessage) => void) => void
-  choice: ChatCompletion.Choice | ChatCompletionChunk.Choice
-  chunk: ChatCompletion | ChatCompletionChunk
+  choice: ChatResponseChoice
+  chunk: ChatResponseChunk
+}
+
+export interface MessageErrorContext extends BasePluginContext {
+  error: unknown
+  appendMessage: (message: ChatMessage | ChatMessage[]) => void
 }
 
 export interface MessageEnginePlugin {
@@ -177,6 +237,14 @@ export interface MessageEnginePlugin {
    * 是否禁用插件。
    */
   disabled?: boolean | ((context: BasePluginContext) => boolean)
+  /** 引擎创建时初始化插件拥有的运行时状态。 */
+  onInit?: (context: MessageEngineInitContext) => void
+  /** Starts cleanup on permanent disposal. Async failures are caught; dispose() does not await cleanup. */
+  onDispose?: () => MaybePromise<void>
+  /** 一次回合离开暂停状态、继续执行前触发。 */
+  onTurnResume?: (context: BasePluginContext) => MaybePromise<void>
+  /** 一次回合进入暂停状态后触发。 */
+  onTurnPause?: (context: BasePluginContext) => MaybePromise<void>
   /**
    * 一次对话回合（turn）开始钩子：用户消息入队后、正式发起请求之前触发。
    * 按插件注册顺序串行执行，便于做有序初始化/校验；出错则中断流程。
@@ -189,11 +257,18 @@ export interface MessageEnginePlugin {
    */
   onTurnEnd?: (context: BasePluginContext) => MaybePromise<void>
   /**
+   * 一次对话回合被外部取消的生命周期钩子。
+   * paused 状态下调用 abort 时也会触发，用于清理等待中的工具调用。
+   */
+  onTurnAbort?: (context: BasePluginContext) => MaybePromise<void>
+  /**
    * 请求开始前的生命周期钩子。
    * 触发时机：已组装 requestBody，正式发起请求之前。
    * 执行策略：按插件注册顺序串行执行，避免并发修改 requestBody 产生冲突。
    */
   onBeforeRequest?: (context: BeforeRequestContext) => MaybePromise<void>
+  /** 请求体完成 finalizer 和字段清洗后的生命周期钩子。 */
+  onRequestPrepared?: (context: RequestPreparedContext) => MaybePromise<void>
   /**
    * 请求完成后的生命周期钩子。
    * 触发时机：本次请求（含流式）结束后。
@@ -204,9 +279,14 @@ export interface MessageEnginePlugin {
    * 数据块处理钩子，在接收到每个响应数据块时触发。
    * 无论是流式响应（多个增量数据块）还是非流式响应（单个完整数据块），都会触发此钩子。
    */
-  onCompletionChunk?: (context: CompletionChunkContext) => void
-  onError?: (context: BasePluginContext & { error: unknown }) => void
+  onCompletionChunk?: (context: Omit<CompletionChunkContext, 'choice'> & { choice?: ChatResponseChoice }) => void
+  onError?: (context: MessageErrorContext) => MaybePromise<void>
   onFinally?: (context: BasePluginContext) => void
+  /**
+   * 插件命令集合。
+   * 插件可以在这里声明额外的外部命令入口。
+   */
+  commands?: Record<string, MessagePluginCommandHandler>
 }
 
 export interface CreateMessageEngineOptions {
@@ -222,10 +302,13 @@ export interface CreateMessageEngineOptions {
    */
   requestMessageFieldsExclude?: string[]
   responseProvider?: ResponseProvider
+  /** Optional event sink for automatic completion and tool lifecycle tracing. */
+  trace?: TraceSink
   /**
-   * 全局的数据块处理钩子，在接收到每个响应数据块时触发。
+   * 全局的数据块处理钩子，按选定 choice 的分片顺序触发。
+   * 选定前暂存的分片会先重放；每次调用的 choice 和 chunk 均对应同一原始分片。
    * 注意：此钩子与插件中的 onCompletionChunk 有区别。
-   * 如果传入了此参数，默认的 chunk 处理逻辑不会自动执行，需要手动调用 runDefault 来执行默认处理逻辑。
+   * 如果传入了此参数，需要手动调用 runDefault 来合并本次分片。
    */
   onCompletionChunk?: (context: CompletionChunkContext, runDefault: () => void) => void
   plugins?: MessageEnginePlugin[]

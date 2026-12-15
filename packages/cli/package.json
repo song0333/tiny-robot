@@ -1,7 +1,14 @@
 {
   "name": "@opentiny/tiny-robot-cli",
-  "version": "0.5.0",
+  "version": "1.0.1",
   "description": "CLI to scaffold TinyRobot product projects",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/opentiny/tiny-robot.git"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
   "bin": {
     "tiny-robot-cli": "./bin/cli.js"
@@ -12,7 +19,8 @@
     "README.md"
   ],
   "scripts": {
-    "start": "node ./bin/cli.js"
+    "start": "node ./bin/cli.js",
+    "test": "node --test test/*.test.js"
   },
   "license": "MIT",
   "engines": {

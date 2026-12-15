@@ -1,0 +1,170 @@
+import { expect, test } from '@playwright/experimental-ct-vue'
+import type { Locator } from '@playwright/test'
+import AutoScrollFixture from './AutoScroll.fixture.vue'
+
+const distanceToBottom = (scroller: Locator) =>
+  scroller.evaluate((element) => element.scrollHeight - element.clientHeight - element.scrollTop)
+
+const expectAtBottom = async (scroller: Locator) => {
+  await expect.poll(() => distanceToBottom(scroller)).toBeLessThanOrEqual(1)
+}
+
+// Windows may disable scroll animations; these cases need an actual smooth scroll to interrupt.
+test.use({ launchOptions: { args: ['--enable-smooth-scrolling'] } })
+
+test.describe('useAutoScroll', () => {
+  test('follows repeated large content growth while at the bottom', async ({ mount }) => {
+    const component = await mount(AutoScrollFixture)
+    const scroller = component.getByTestId('observed-scroll')
+
+    await expectAtBottom(scroller)
+    await component.getByRole('button', { name: 'Grow observed content' }).click()
+    await expectAtBottom(scroller)
+    await component.getByRole('button', { name: 'Grow observed content' }).click()
+    await expectAtBottom(scroller)
+  })
+
+  test('preserves the reading position after the user scrolls upward', async ({ mount, page }) => {
+    const component = await mount(AutoScrollFixture)
+    const scroller = component.getByTestId('observed-scroll')
+
+    await expectAtBottom(scroller)
+    await scroller.hover()
+    await scroller.evaluate((element) => {
+      element.scrollTop = element.scrollHeight
+    })
+    await page.mouse.wheel(0, -100)
+    await expect.poll(() => distanceToBottom(scroller)).toBeGreaterThanOrEqual(100)
+    const before = await scroller.evaluate((element) => element.scrollTop)
+
+    await component.getByRole('button', { name: 'Grow observed content' }).click()
+    await expect.poll(() => scroller.evaluate((element) => element.scrollTop)).toBe(before)
+  })
+
+  test('stays away from the bottom when the user interrupts a smooth scroll', async ({ mount }) => {
+    const component = await mount(AutoScrollFixture)
+    const scroller = component.getByTestId('observed-scroll')
+
+    await expectAtBottom(scroller)
+    await component.getByRole('button', { name: 'Grow observed content' }).click()
+    await component.getByRole('button', { name: 'Grow observed content' }).click()
+    await expectAtBottom(scroller)
+    await component.getByRole('button', { name: 'Pause auto scroll' }).click()
+    await scroller.evaluate((element) => {
+      element.scrollTop = 0
+      element.dispatchEvent(new Event('scroll'))
+      return new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+    })
+    await scroller.evaluate((element) => {
+      // Interrupt inside the browser so Playwright round trips cannot miss the animation.
+      const interrupt = () => {
+        const distance = element.scrollHeight - element.clientHeight - element.scrollTop
+        if (element.scrollTop <= 0 || distance <= 20) return
+        element.removeEventListener('scroll', interrupt)
+        requestAnimationFrame(() => {
+          element.setAttribute('data-interrupted-at', String(element.scrollTop))
+          element.setAttribute(
+            'data-interrupted-distance',
+            String(element.scrollHeight - element.clientHeight - element.scrollTop),
+          )
+          element.scrollTop = 0
+          element.dispatchEvent(new Event('scroll'))
+        })
+      }
+      element.addEventListener('scroll', interrupt)
+    })
+    await component.getByRole('button', { name: 'Smooth scroll to bottom' }).click()
+    await expect(scroller).toHaveAttribute('data-interrupted-at', /\d+/)
+    expect(Number(await scroller.getAttribute('data-interrupted-at'))).toBeGreaterThan(0)
+    expect(Number(await scroller.getAttribute('data-interrupted-distance'))).toBeGreaterThan(20)
+    await expect.poll(() => scroller.evaluate((element) => element.scrollTop)).toBe(0)
+    await scroller.evaluate(() => new Promise((resolve) => setTimeout(resolve, 500)))
+
+    await expect.poll(() => distanceToBottom(scroller)).toBeGreaterThan(20)
+  })
+
+  test('resumes preserved following intent when re-enabled', async ({ mount }) => {
+    const component = await mount(AutoScrollFixture)
+    const scroller = component.getByTestId('observed-scroll')
+
+    await expectAtBottom(scroller)
+    await component.getByRole('button', { name: 'Toggle auto scroll' }).click()
+    await component.getByRole('button', { name: 'Grow observed content' }).click()
+    await expect.poll(() => distanceToBottom(scroller)).toBeGreaterThan(100)
+    await component.getByRole('button', { name: 'Toggle auto scroll' }).click()
+    await expectAtBottom(scroller)
+  })
+
+  test('does not resume following after pause when the scroll position is near the bottom', async ({ mount }) => {
+    const component = await mount(AutoScrollFixture)
+    const scroller = component.getByTestId('observed-scroll')
+
+    await expectAtBottom(scroller)
+    await component.getByRole('button', { name: 'Pause auto scroll' }).click()
+    await scroller.evaluate((element) => {
+      element.scrollTop -= 10
+      element.dispatchEvent(new Event('scroll'))
+    })
+    await expect.poll(() => distanceToBottom(scroller)).toBe(10)
+    const scrollTopBeforeGrowth = await scroller.evaluate((element) => element.scrollTop)
+
+    await component.getByRole('button', { name: 'Grow observed content' }).click()
+
+    await expect(scroller).toHaveJSProperty('scrollHeight', 840)
+    await scroller.evaluate(
+      () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+    )
+    await expect(scroller).toHaveJSProperty('scrollTop', scrollTopBeforeGrowth)
+    await expect.poll(() => distanceToBottom(scroller)).toBeGreaterThan(100)
+  })
+
+  test('keeps following paused after a downward jump into the bottom threshold', async ({ mount }) => {
+    const component = await mount(AutoScrollFixture)
+    const scroller = component.getByTestId('observed-scroll')
+
+    await expectAtBottom(scroller)
+    await component.getByRole('button', { name: 'Pause auto scroll' }).click()
+    await scroller.evaluate((element) => {
+      element.scrollTop = element.scrollHeight - element.clientHeight - 10
+      element.dispatchEvent(new Event('scroll'))
+    })
+    await expect.poll(() => distanceToBottom(scroller)).toBe(10)
+    const before = await scroller.evaluate((element) => element.scrollTop)
+
+    await component.getByRole('button', { name: 'Grow observed content' }).click()
+    await expect(scroller).toHaveJSProperty('scrollHeight', 840)
+    await expect.poll(() => scroller.evaluate((element) => element.scrollTop)).toBe(before)
+  })
+
+  test('keeps the deprecated source signature when the target ref also has a scrollRef property', async ({ mount }) => {
+    const component = await mount(AutoScrollFixture)
+    const scroller = component.getByTestId('legacy-scroll')
+
+    await expectAtBottom(scroller)
+    await component.getByRole('button', { name: 'Grow legacy content' }).click()
+    await expectAtBottom(scroller)
+  })
+
+  test('preserves an initial non-bottom position when scrollOnMount is false', async ({ mount }) => {
+    const component = await mount(AutoScrollFixture)
+    const scroller = component.getByTestId('no-mount-scroll')
+    const observedScroller = component.getByTestId('observed-scroll')
+
+    await expect(scroller).toHaveJSProperty('scrollTop', 0)
+    await component.getByRole('button', { name: 'Grow observed content' }).click()
+    await expectAtBottom(observedScroller)
+    await expect(scroller).toHaveJSProperty('scrollTop', 0)
+  })
+
+  test('follows content that mounts after the scroll root', async ({ mount }) => {
+    const component = await mount(AutoScrollFixture)
+    const scroller = component.getByTestId('delayed-scroll')
+
+    await component.evaluate(
+      () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+    )
+    await component.getByRole('button', { name: 'Mount delayed content' }).click()
+    await expect(component.getByTestId('delayed-content')).toHaveCSS('height', '520px')
+    await expectAtBottom(scroller)
+  })
+})

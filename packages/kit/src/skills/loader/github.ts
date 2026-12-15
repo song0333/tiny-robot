@@ -1,4 +1,4 @@
-import type { GithubSkillLoadOptions, LoadableSkillFile, SkillLoadContext } from './type'
+import type { GithubSkillLoadOptions, LoadableSkillFile, LoadableSkillFiles, SkillLoadContext } from './type'
 import { isTextSkillFilePath, normalizeSkillPath, throwIfSkillLoadCancelled } from './utils'
 
 const userAgent = '@opentiny/tiny-robot-kit skill loader'
@@ -20,13 +20,14 @@ type GithubRepository = {
 export async function loadGithubSkillFiles(
   options: GithubSkillLoadOptions,
   context: SkillLoadContext,
-): Promise<LoadableSkillFile[]> {
-  const result: LoadableSkillFile[] = []
+): Promise<LoadableSkillFiles> {
+  const files: LoadableSkillFile[] = []
   const ref = await resolveGithubRef(options, context)
   const skillRoot = normalizeRepoPath(options.path)
 
   const walk = async (sourcePath: string) => {
-    const url = new URL(`https://api.github.com/repos/${options.repo}/contents/${sourcePath}`)
+    const url = new URL(`https://api.github.com/repos/${options.repo}/contents/`)
+    url.pathname += sourcePath.split('/').map(encodeURIComponent).join('/')
     url.searchParams.set('ref', ref)
 
     const entries = await fetchGithubJson<GithubContentEntry[]>(url, context)
@@ -59,7 +60,7 @@ export async function loadGithubSkillFiles(
       const bytes = await fetchGithubBytes(entry.download_url, context)
       const content = kind === 'text' ? new TextDecoder().decode(bytes) : bytes
 
-      result.push({
+      files.push({
         path,
         kind,
         content,
@@ -69,7 +70,10 @@ export async function loadGithubSkillFiles(
   }
 
   await walk(skillRoot)
-  return result
+  return {
+    files,
+    directories: [],
+  }
 }
 
 async function resolveGithubRef(options: GithubSkillLoadOptions, context: SkillLoadContext) {

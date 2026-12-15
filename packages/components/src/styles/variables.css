@@ -62,6 +62,12 @@
   --tr-font-weight-bold: 700;
   --tr-font-weight-extrabold: 800;
   --tr-font-weight-black: 900;
+
+  /* ===== Template Block 布局尺寸 ===== */
+  --tr-sender-template-border-radius: 6px;
+  --tr-sender-template-padding: 2px 4px;
+  --tr-sender-template-margin: 0 4px;
+  --tr-sender-template-min-width: 32px;
 }
 
 :root,
@@ -108,6 +114,15 @@
   --tr-container-bg-hover: rgba(0, 0, 0, 0.04);
   --tr-container-bg-active: rgba(0, 0, 0, 0.15);
   --tr-container-bg-disabled: rgba(0, 0, 0, 0.04);
+
+  /* ===== QuickAssist decoration tokens ===== */
+  --tr-assist-border-color: #e6e6e6;
+  --tr-assist-trigger-border-color: #dbdbdb;
+  --tr-assist-suggestion-bg-hover: #f5f5f5;
+  --tr-assist-icon-gradient-start: #7d00ff;
+  --tr-assist-icon-gradient-middle: #b927ff;
+  --tr-assist-icon-gradient-end: #ff6bb5;
+  --tr-assist-box-shadow: 0 2px 8px 0 rgba(0, 0, 0, 0.16);
 
   /* ===== Attachments ===== */
   --tr-attachments-card-bg: #ffffff;
@@ -213,6 +228,7 @@
 
   /* ===== 阴影系统 ===== */
   --tr-shadow-sm: 0 2px 12px rgba(0, 0, 0, 0.04);
+  --tr-shadow-md: none;
 
   /* ===== Sender 输入框 ===== */
   --tr-sender-bg-color-disabled: #f0f0f0;
@@ -256,10 +272,6 @@
   /* ===== Template Block 模板块 ===== */
   --tr-sender-template-color: #1476ff;
   --tr-sender-template-bg: rgba(20, 118, 255, 0.1);
-  --tr-sender-template-border-radius: 6px;
-  --tr-sender-template-padding: 2px 4px;
-  --tr-sender-template-margin: 0 4px;
-  --tr-sender-template-min-width: 32px;
 
   /* ===== Template Select 模板选择器 ===== */
   --tr-sender-template-select-color: #1476ff;
@@ -322,6 +334,15 @@
   --tr-container-bg-hover: rgba(255, 255, 255, 0.1);
   --tr-container-bg-active: rgba(255, 255, 255, 0.15);
   --tr-container-bg-disabled: rgba(255, 255, 255, 0.06);
+
+  /* ===== QuickAssist decoration tokens ===== */
+  --tr-assist-border-color: rgba(255, 255, 255, 0.2);
+  --tr-assist-trigger-border-color: rgba(255, 255, 255, 0.2);
+  --tr-assist-suggestion-bg-hover: #262626;
+  --tr-assist-icon-gradient-start: #b47aff;
+  --tr-assist-icon-gradient-middle: #d580ff;
+  --tr-assist-icon-gradient-end: #ff95cc;
+  --tr-assist-box-shadow: 0 2px 8px 0 rgba(0, 0, 0, 0.48);
 
   /* ===== Attachments ===== */
   --tr-attachments-card-bg: transparent;

@@ -10,6 +10,9 @@ export const SENDER_SELECTORS = {
   toggleWordLimitBtn: '[data-testid="toggle-word-limit-btn"]',
   toggleSizeBtn: '[data-testid="toggle-size-btn"]',
   toggleExternalContentBtn: '[data-testid="toggle-external-content-btn"]',
+  toggleConstrainedWidthBtn: '[data-testid="toggle-constrained-width-btn"]',
+  toggleAttachmentsSourceBtn: '[data-testid="toggle-attachments-source-btn"]',
+  clearAttachmentsSourceItemsBtn: '[data-testid="clear-attachments-source-items-btn"]',
   submitTypeSelect: '[data-testid="submit-type-select"]',
   maxLengthInput: '[data-testid="max-length-input"]',
   placeholderInput: '[data-testid="placeholder-input"]',
@@ -23,6 +26,7 @@ export const SENDER_SELECTORS = {
 
   toggleMentionBtn: '[data-testid="toggle-mention-btn"]',
   toggleTemplateBtn: '[data-testid="toggle-template-btn"]',
+  toggleTemplateAppendToBtn: '[data-testid="toggle-template-append-to-btn"]',
   toggleSuggestionBtn: '[data-testid="toggle-suggestion-btn"]',
 
   sender: '[data-testid="test-sender"]',
@@ -37,8 +41,13 @@ export const SENDER_SELECTORS = {
 
   footer: '.tr-sender-footer',
   customFooterBtn: '[data-testid="custom-footer-btn"]',
+  actionsInlineBtn: '[data-testid="actions-inline-btn"]',
+  footerRightBtn: '[data-testid="footer-right-btn"]',
+  inputPrefix: '.tr-sender-input-prefix',
+  inputPrefixBtn: '[data-testid="input-prefix-btn"]',
 
   resultDisplay: '[data-testid="result-display"]',
+  submitDetailDisplay: '[data-testid="submit-detail-display"]',
   modeDisplay: '[data-testid="mode-display"]',
 
   mentionList: '.mention-list',
@@ -52,7 +61,14 @@ export const SENDER_SELECTORS = {
   setTemplateSimpleBtn: '[data-testid="set-template-simple-btn"]',
   setTemplateEmptyBtn: '[data-testid="set-template-empty-btn"]',
   setTemplateMultipleBtn: '[data-testid="set-template-multiple-btn"]',
+  setTemplateMixedBtn: '[data-testid="set-template-mixed-btn"]',
+  setTemplateSelectBtn: '[data-testid="set-template-select-btn"]',
   clearTemplateBtn: '[data-testid="clear-template-btn"]',
+
+  templateSelect: '.template-select',
+  templateSelectTrigger: '.template-select__trigger',
+  templateSelectDropdown: '.template-select__dropdown',
+  templateSelectOption: '.template-select__option',
 
   suggestionList: '.suggestion-list',
   suggestionItem: '.suggestion-list__item',

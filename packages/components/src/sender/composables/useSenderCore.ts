@@ -20,13 +20,18 @@ import {
   getTextWithTemplates,
   getMentionStructuredData,
   getTextWithMentions,
+  getMentions,
 } from '../extensions'
+import { getCombinedStructuredData, getTextFromStructuredData } from '../extensions/template/utils'
 import { EXTENSION_NAMES } from '../extensions/constants'
+import { isImeKeyEvent } from '../extensions/ime'
 import { SENDER_CONTEXT_KEY, type SenderContext } from '../types/context'
+import { setupSenderContentRegistration } from '../../shared/composables'
 import { useEditor } from './useEditor'
 import { useKeyboardShortcuts } from './useKeyboardShortcuts'
 import { useModeSwitch } from './useModeSwitch'
 import { useAutoSize } from './useAutoSize'
+import { useSenderContentRegistry } from './useSenderContentRegistry'
 import { countGraphemes } from '../utils/countGraphemes'
 
 /**
@@ -69,58 +74,74 @@ export function useSenderCore(props: SenderPropsWithDefaults, emit: SenderEmits)
   // 2. 基础状态计算（依赖 editor）
   // ========================================
 
-  const hasEditorContent = computed(() => {
+  const getHasEditorContent = () => {
     if (!editor.value) return false
     const text = getTextWithTemplates(editor.value)
-    return text.trim().length > 0
-  })
+    return text.trim().length > 0 || getMentions(editor.value).length > 0
+  }
+  const hasEditorContent = computed(getHasEditorContent)
+
+  const { hasRegisteredContent, registerContent, externalPayloads } = useSenderContentRegistry()
 
   const hasContent = computed(() => {
-    return hasEditorContent.value || Boolean(props.hasExternalContent)
+    return hasEditorContent.value || hasRegisteredContent.value || Boolean(props.hasExternalContent)
   })
 
-  const characterCount = computed(() => {
+  const getCharacterCount = () => {
     if (!editor.value) return 0
     return countGraphemes(getTextWithTemplates(editor.value))
-  })
+  }
+  const characterCount = computed(getCharacterCount)
 
   const isOverLimit = computed(() => {
     if (!props.maxLength) return false
     return characterCount.value > props.maxLength
   })
 
-  const canSubmit = computed(() => {
+  const checkCanSubmit = () => {
     return (
       !props.disabled &&
       !props.loading &&
-      hasContent.value &&
-      !isOverLimit.value &&
+      (getHasEditorContent() || hasRegisteredContent.value || Boolean(props.hasExternalContent)) &&
+      (!props.maxLength || getCharacterCount() <= props.maxLength) &&
       !props.defaultActions?.submit?.disabled
     )
-  })
+  }
+  const canSubmit = computed(checkCanSubmit)
 
   // ========================================
   // 3. 定义核心方法（submit 需要在键盘处理器之前定义）
   // ========================================
 
   const submit = () => {
-    if (!canSubmit.value || !editor.value) return
+    // Tiptap 文档更新不经过 Vue 响应式系统；程序化/键盘提交必须读取当前内容，
+    // 不能依赖可能尚未重新计算的 canSubmit computed。
+    if (!editor.value || !checkCanSubmit()) return
 
     // 构建结构化数据（第二个参数，可选）
-    // 注意：Template 和 Mention 是互斥的使用场景
+    const extensions = editor.value.extensionManager.extensions
+    const hasTemplateExtension = extensions.some((ext) => ext.name === EXTENSION_NAMES.TEMPLATE)
+    const hasMentionExtension = extensions.some((ext) => ext.name === EXTENSION_NAMES.MENTION)
     let structuredData: StructuredData | undefined
     let textContent = ''
 
     // Template（模板场景）
-    if (editor.value.extensionManager.extensions.some((ext) => ext.name === EXTENSION_NAMES.TEMPLATE)) {
-      const templateStructuredData = getTemplateStructuredData(editor.value)
+    if (hasTemplateExtension) {
+      const templateStructuredData = hasMentionExtension
+        ? getCombinedStructuredData(editor.value)
+        : getTemplateStructuredData(editor.value)
       if (templateStructuredData.length > 0) {
         structuredData = templateStructuredData as StructuredData
       }
-      textContent = getTextWithTemplates(editor.value)
+      if (hasMentionExtension) {
+        const mentionExtension = extensions.find((ext) => ext.name === EXTENSION_NAMES.MENTION)
+        textContent = getTextFromStructuredData(templateStructuredData, mentionExtension?.options?.char || '@')
+      } else {
+        textContent = getTextWithTemplates(editor.value)
+      }
     }
     // Mention（提及场景）
-    else if (editor.value.extensionManager.extensions.some((ext) => ext.name === EXTENSION_NAMES.MENTION)) {
+    else if (hasMentionExtension) {
       const mentionStructuredData = getMentionStructuredData(editor.value)
       if (mentionStructuredData.length > 0) {
         structuredData = mentionStructuredData as StructuredData
@@ -133,8 +154,16 @@ export function useSenderCore(props: SenderPropsWithDefaults, emit: SenderEmits)
       textContent = editor.value.getText()
     }
 
-    // 触发 submit 事件
-    emit('submit', textContent, structuredData)
+    const submitExternalPayloads = externalPayloads.value.slice()
+
+    if (submitExternalPayloads.length === 0) {
+      emit('submit', textContent, structuredData)
+      return
+    }
+
+    emit('submit', textContent, structuredData, {
+      externalPayloads: submitExternalPayloads,
+    })
   }
 
   // ========================================
@@ -168,6 +197,11 @@ export function useSenderCore(props: SenderPropsWithDefaults, emit: SenderEmits)
           editorProps: {
             ...editorInstance.options.editorProps,
             handleKeyDown: (view: EditorView, event: KeyboardEvent) => {
+              // 组合输入期间交给 ProseMirror/输入法处理，避免误触发提交或换行
+              if (isImeKeyEvent(event, view)) {
+                return false
+              }
+
               // 0. 检查插件状态 - 如果建议面板激活或下拉菜单打开，不拦截键盘事件
               const mentionState = MentionPluginKey.getState(view.state)
               const suggestionState = SuggestionPluginKey.getState(view.state)
@@ -223,15 +257,7 @@ export function useSenderCore(props: SenderPropsWithDefaults, emit: SenderEmits)
   useAutoSize(currentMode, editorRef, props.autoSize)
 
   // 监听编辑器内容变化，检查是否需要切换模式
-  watch(
-    () => editor.value?.state.doc.content,
-    () => {
-      setTimeout(() => {
-        checkOverflow()
-      }, 0)
-    },
-    { deep: true },
-  )
+  watch(() => editor.value?.state.doc.content, checkOverflow, { deep: true })
 
   // ========================================
   // 8. 定义其他方法
@@ -275,6 +301,7 @@ export function useSenderCore(props: SenderPropsWithDefaults, emit: SenderEmits)
     loading: computed(() => props.loading ?? false),
     disabled: computed(() => props.disabled ?? false),
     hasContent,
+    alwaysShowSubmit: computed(() => props.alwaysShowSubmit ?? false),
     hasEditorContent,
     canSubmit,
     isOverLimit,
@@ -297,6 +324,7 @@ export function useSenderCore(props: SenderPropsWithDefaults, emit: SenderEmits)
 
   // 提供 Context
   provide(SENDER_CONTEXT_KEY, context)
+  setupSenderContentRegistration(registerContent)
 
   // ========================================
   // 10. 返回 Context 和 Expose
