@@ -12,7 +12,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: e2e
+          - name: e2e-1
+            e2e_shard: '1/2'
+          - name: e2e-2
+            e2e_shard: '2/2'
           - name: component-1
             component_shard: '1/4'
           - name: component-2
@@ -55,15 +58,28 @@ jobs:
           name: runtime-${{ github.event.pull_request.head.sha || github.sha }}
           path: packages
 
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('packages/test/package.json') }}
+
       - name: Install Playwright Browser
         run: |
           cd packages/test
-          npx playwright install --with-deps chromium
+          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" = "true" ]; then
+            sudo npx playwright install-deps chromium
+          else
+            npx playwright install --with-deps chromium
+          fi
 
       - name: Run Playwright E2E Tests
         id: e2e
-        if: matrix.name == 'e2e'
-        run: pnpm -F tiny-robot-test test:e2e
+        if: matrix.e2e_shard
+        env:
+          E2E_SHARD: ${{ matrix.e2e_shard }}
+        run: pnpm -F tiny-robot-test test:e2e --shard="$E2E_SHARD"
 
       - name: Run Playwright Component Tests
         if: matrix.component_shard
@@ -72,7 +88,7 @@ jobs:
         run: pnpm -F tiny-robot-test test:ct --shard="$COMPONENT_SHARD"
 
       - name: Run Multi-Framework Cross-Stack E2E Tests
-        if: ${{ !cancelled() && (steps.e2e.outcome == 'success' || steps.e2e.outcome == 'failure') }}
+        if: ${{ !cancelled() && matrix.name == 'e2e-1' && (steps.e2e.outcome == 'success' || steps.e2e.outcome == 'failure') }}
         run: pnpm -F tiny-robot-test test:multi-framework
 
       - name: Upload Playwright Test Report
