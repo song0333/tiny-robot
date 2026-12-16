@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   visual-job:
-    name: visual-test
+    name: visual
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:

@@ -10,7 +10,7 @@ on:
 
 jobs:
   build-job:
-    name: build
+    name: components
     runs-on: ubuntu-latest
     steps:
       - name: Checkout

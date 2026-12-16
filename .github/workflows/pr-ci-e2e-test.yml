@@ -11,7 +11,7 @@ on:
 
 jobs:
   e2e:
-    name: e2e-test
+    name: e2e
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -83,7 +83,7 @@ jobs:
           retention-days: 13
 
   ct:
-    name: ct-test (${{ matrix.shard }}/4)
+    name: ct (${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -159,7 +159,7 @@ jobs:
           retention-days: 13
 
   multi-framework:
-    name: multi-framework-test
+    name: multi-framework
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

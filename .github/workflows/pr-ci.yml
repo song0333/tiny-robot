@@ -14,6 +14,7 @@ concurrency:
 jobs:
   # 构建组件
   build:
+    name: build
     # 跳过不需要构建的 PR（仅检查 PR 标题）
     if: |
       !(
@@ -30,6 +31,7 @@ jobs:
 
   # 文档构建（与 build 并行，不阻塞 e2e/visual）
   docs-build:
+    name: build
     if: |
       !(
         github.event_name == 'pull_request' && (
@@ -43,6 +45,7 @@ jobs:
 
   # 包安装测试（与 build 并行，不阻塞 e2e/visual）
   package-install-test:
+    name: test
     if: |
       !(
         github.event_name == 'pull_request' && (
@@ -55,20 +58,80 @@ jobs:
     uses: ./.github/workflows/pr-ci-package-install.yml
 
   # 发布包预览（依赖构建，仅 PR 事件）
-  publish-packages:
+  preview:
+    name: preview
     needs: [build]
     if: github.event_name == 'pull_request'
-    uses: ./.github/workflows/pr-ci-publish-packages.yml
-    with:
-      pr-number: ${{ github.event.pull_request.number }}
-    secrets: inherit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          package-manager-cache: false
+          registry-url: 'https://registry.npmjs.org'
+
+      - name: Get pnpm store directory
+        id: pnpm-cache
+        run: echo "pnpm_cache_dir=$(pnpm store path)" >> $GITHUB_OUTPUT
+
+      - name: Setup pnpm cache
+        uses: actions/cache@v5
+        with:
+          path: ${{ steps.pnpm-cache.outputs.pnpm_cache_dir }}
+          key: ${{ runner.os }}-pnpm-store-${{ hashFiles('**/package.json', 'pnpm-workspace.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-pnpm-store-
+
+      - name: Install dependencies
+        run: pnpm i --no-frozen-lockfile
+
+      - name: Download build artifacts
+        uses: actions/download-artifact@v7
+        with:
+          name: build-${{ github.event.pull_request.head.sha || github.sha }}
+          path: .
+
+      - name: Publish to pkg.pr.new
+        id: pkg-pr-new
+        run: |
+          npx pkg-pr-new publish \
+            ./packages/components \
+            ./packages/chat \
+            ./packages/kit \
+            ./packages/svgs \
+            --pnpm \
+            --json output.json \
+            --comment=off
+
+      - name: Save pkg.pr.new output
+        run: |
+          if [ -f output.json ]; then
+            cp output.json pkg-pr-new-output.json
+          fi
+
+      - name: Upload pkg.pr.new output
+        uses: actions/upload-artifact@v6
+        with:
+          name: pkg-pr-new-output-${{ github.event.pull_request.head.sha || github.sha }}
+          path: pkg-pr-new-output.json
+          retention-days: 1
+          if-no-files-found: ignore
 
   # E2E 测试（依赖构建）
   e2e-test:
+    name: test
     needs: [build]
     uses: ./.github/workflows/pr-ci-e2e-test.yml
 
   # 视觉回归基线检查（依赖构建）
   visual-test:
+    name: test
     needs: [build]
     uses: ./.github/workflows/pr-ci-visual.yml

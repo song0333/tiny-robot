@@ -5,7 +5,7 @@ on:
 
 jobs:
   docs-build-job:
-    name: docs-build
+    name: docs
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
