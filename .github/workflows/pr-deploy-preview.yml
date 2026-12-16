@@ -27,6 +27,14 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           run-id: ${{ github.event.workflow_run.id }}
 
+      - name: Download docs artifacts
+        uses: actions/download-artifact@v7
+        with:
+          name: docs-${{ github.event.workflow_run.head_sha }}
+          path: artifacts/docs/dist
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          run-id: ${{ github.event.workflow_run.id }}
+
       - name: Read PR Number
         id: pr
         run: |
