@@ -9,9 +9,26 @@ export default defineConfig({
     port: 3333,
     host: true,
   },
+  preview: {
+    port: 3333,
+    host: true,
+  },
   build: {
     outDir: 'dist',
     assetsDir: 'assets',
     sourcemap: true,
+    rollupOptions: {
+      input: {
+        main: 'index.html',
+        quickAssist: 'quick-assist/index.html',
+        quickAssistActivationDemo: 'quick-assist/activation-demo.html',
+        quickAssistBrowserBundles: 'quick-assist/browser-bundles.html',
+        quickAssistMonacoManual: 'quick-assist/monaco-manual.html',
+        quickAssistMonacoPlayground: 'quick-assist/monaco-playground.html',
+        quickAssistSpikeEditors: 'quick-assist/spike-editors.html',
+        quickAssistUmd: 'quick-assist/umd.html',
+        vanillaTheme: 'vanilla-theme/index.html',
+      },
+    },
   },
 })
