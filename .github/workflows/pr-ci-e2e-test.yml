@@ -57,7 +57,7 @@ jobs:
         uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: playwright-e2e-report-${{ github.sha }}
+          name: playwright-e2e-report-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: packages/test/playwright-report/
           retention-days: 13
 
@@ -112,7 +112,7 @@ jobs:
         uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: playwright-ct-report-shard-${{ matrix.shard }}-${{ github.sha }}
+          name: playwright-ct-report-shard-${{ matrix.shard }}-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: packages/test/component/playwright-report/
           retention-days: 13
 
@@ -163,6 +163,6 @@ jobs:
         uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: playwright-multi-framework-report-${{ github.sha }}
+          name: playwright-multi-framework-report-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: packages/test/multi-framework/playwright-report/
           retention-days: 13

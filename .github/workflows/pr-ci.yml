@@ -115,3 +115,36 @@ jobs:
     name: test
     needs: [build]
     uses: ./.github/workflows/pr-ci-visual.yml
+
+  # 汇总 job：保留旧必需检查名，分支保护无需改动
+  build-summary:
+    name: build / build
+    needs: [build, docs-build, package-install-test]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check build jobs
+        run: |
+          for result in "${{ needs.build.result }}" "${{ needs.docs-build.result }}" "${{ needs.package-install-test.result }}"; do
+            if [ "$result" = "failure" ] || [ "$result" = "cancelled" ]; then exit 1; fi
+          done
+
+  e2e-summary:
+    name: e2e-test / e2e-test
+    needs: [e2e-test]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check e2e jobs
+        run: |
+          if [ "${{ needs.e2e-test.result }}" = "failure" ] || [ "${{ needs.e2e-test.result }}" = "cancelled" ]; then exit 1; fi
+
+  visual-summary:
+    name: visual-test / visual-test
+    needs: [visual-test]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check visual jobs
+        run: |
+          if [ "${{ needs.visual-test.result }}" = "failure" ] || [ "${{ needs.visual-test.result }}" = "cancelled" ]; then exit 1; fi

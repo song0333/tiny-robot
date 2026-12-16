@@ -79,7 +79,7 @@ jobs:
         uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: visual-report-shard-${{ matrix.shard }}-${{ github.sha }}
+          name: visual-report-shard-${{ matrix.shard }}-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: |
             packages/test/visual/playwright-report/
             packages/test/visual/test-results/
