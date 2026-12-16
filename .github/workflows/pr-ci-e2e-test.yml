@@ -2,6 +2,11 @@ name: 'CI: E2E Test'
 
 on:
   workflow_call:
+    inputs:
+      playwright_matrix:
+        type: string
+        required: false
+        default: '[{"name":"e2e-1","e2e_shard":"1/2"},{"name":"e2e-2","e2e_shard":"2/2"},{"name":"component-1","component_shard":"1/4"},{"name":"component-2","component_shard":"2/4"},{"name":"component-3","component_shard":"3/4"},{"name":"component-4","component_shard":"4/4"}]'
 
 jobs:
   playwright:
@@ -11,19 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: e2e-1
-            e2e_shard: '1/2'
-          - name: e2e-2
-            e2e_shard: '2/2'
-          - name: component-1
-            component_shard: '1/4'
-          - name: component-2
-            component_shard: '2/4'
-          - name: component-3
-            component_shard: '3/4'
-          - name: component-4
-            component_shard: '4/4'
+        include: ${{ fromJSON(inputs.playwright_matrix) }}
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -86,6 +79,12 @@ jobs:
         env:
           COMPONENT_SHARD: ${{ matrix.component_shard }}
         run: pnpm -F tiny-robot-test test:ct --shard="$COMPONENT_SHARD"
+
+      - name: Run Playwright Component Subset Tests
+        if: matrix.component_subset
+        env:
+          COMPONENT_SUBSET: ${{ matrix.component_subset }}
+        run: pnpm -F tiny-robot-test test:ct "component/$COMPONENT_SUBSET"
 
       - name: Run Multi-Framework Cross-Stack E2E Tests
         if: ${{ !cancelled() && matrix.name == 'e2e-1' && (steps.e2e.outcome == 'success' || steps.e2e.outcome == 'failure') }}
