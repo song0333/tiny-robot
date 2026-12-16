@@ -84,3 +84,5 @@ Utils 模块提供了一些与 `useMessage` 搭配使用的常用工具函数：
 - `handleSSEStream`：通过回调方式消费 SSE 流式响应。
 
 详细函数签名与行为说明，请查看 <https://docs.opentiny.design/tiny-robot/tools/utils>。
+
+<!-- path-skip test -->
