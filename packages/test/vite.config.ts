@@ -17,6 +17,7 @@ export default defineConfig({
     outDir: 'dist',
     assetsDir: 'assets',
     sourcemap: true,
+    target: 'esnext',
     rollupOptions: {
       input: {
         main: 'index.html',
