@@ -1,13 +1,19 @@
 name: 'CI: E2E Test'
 
+# 草稿（2026-12-15）：把原来单 job 串行跑 E2E + CT + 多框架三套测试，
+# 拆成三个并行 job，CT 再用 matrix 分 4 片。
+# 原 job 实测 12m46s（准备约 1m + E2E 3m18s + CT 8m09s + MF 6s）。
+# retries 保持现状不变（CT/E2E 配置里 CI=2）；可选优化：降到 1，
+# flake 时少跑一轮，正常情况无影响，单独决策、单独改配置。
+
 on:
   workflow_call:
 
 jobs:
-  test-job:
+  e2e:
     name: e2e-test
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -42,29 +48,184 @@ jobs:
           name: build-${{ github.event.pull_request.head.sha || github.sha }}
           path: .
 
+      - name: Get Playwright version
+        id: playwright-version
+        run: echo "version=$(cd packages/test && npx playwright --version | awk '{print $2}')" >> $GITHUB_OUTPUT
+
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ steps.playwright-version.outputs.version }}-chromium
+
       - name: Install Playwright Browser
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
         run: |
           cd packages/test
           npx playwright install --with-deps chromium
 
+      - name: Install Playwright system deps (cache hit)
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: |
+          cd packages/test
+          npx playwright install-deps chromium
+
       - name: Run Playwright E2E Tests
         run: pnpm -F tiny-robot-test test:e2e
 
-      - name: Run Playwright Component Tests
-        if: ${{ !cancelled() }}
-        run: pnpm -F tiny-robot-test test:ct
+      - name: Upload Playwright Test Report
+        uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: playwright-e2e-report-${{ github.sha }}
+          path: packages/test/playwright-report/
+          retention-days: 13
+
+  ct:
+    name: ct-test (${{ matrix.shard }}/4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          package-manager-cache: false
+
+      - name: Get pnpm store directory
+        id: pnpm-cache
+        run: echo "pnpm_cache_dir=$(pnpm store path)" >> $GITHUB_OUTPUT
+
+      - name: Setup pnpm cache
+        uses: actions/cache@v5
+        with:
+          path: ${{ steps.pnpm-cache.outputs.pnpm_cache_dir }}
+          key: ${{ runner.os }}-pnpm-store-${{ hashFiles('**/package.json', 'pnpm-workspace.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-pnpm-store-
+
+      - name: Install dependencies
+        run: pnpm i --no-frozen-lockfile
+
+      - name: Download build artifacts
+        uses: actions/download-artifact@v7
+        with:
+          name: build-${{ github.event.pull_request.head.sha || github.sha }}
+          path: .
+
+      - name: Get Playwright version
+        id: playwright-version
+        run: echo "version=$(cd packages/test && npx playwright --version | awk '{print $2}')" >> $GITHUB_OUTPUT
+
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ steps.playwright-version.outputs.version }}-chromium
+
+      - name: Install Playwright Browser
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: |
+          cd packages/test
+          npx playwright install --with-deps chromium
+
+      - name: Install Playwright system deps (cache hit)
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: |
+          cd packages/test
+          npx playwright install-deps chromium
+
+      - name: Run Playwright Component Tests (shard ${{ matrix.shard }}/4)
+        run: cd packages/test && npx playwright test -c playwright-ct.config.ts --shard=${{ matrix.shard }}/4
+
+      - name: Upload Playwright Test Report
+        uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: playwright-ct-report-shard-${{ matrix.shard }}-${{ github.sha }}
+          path: packages/test/component/playwright-report/
+          retention-days: 13
+
+  multi-framework:
+    name: multi-framework-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          package-manager-cache: false
+
+      - name: Get pnpm store directory
+        id: pnpm-cache
+        run: echo "pnpm_cache_dir=$(pnpm store path)" >> $GITHUB_OUTPUT
+
+      - name: Setup pnpm cache
+        uses: actions/cache@v5
+        with:
+          path: ${{ steps.pnpm-cache.outputs.pnpm_cache_dir }}
+          key: ${{ runner.os }}-pnpm-store-${{ hashFiles('**/package.json', 'pnpm-workspace.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-pnpm-store-
+
+      - name: Install dependencies
+        run: pnpm i --no-frozen-lockfile
+
+      - name: Download build artifacts
+        uses: actions/download-artifact@v7
+        with:
+          name: build-${{ github.event.pull_request.head.sha || github.sha }}
+          path: .
+
+      - name: Get Playwright version
+        id: playwright-version
+        run: echo "version=$(cd packages/test && npx playwright --version | awk '{print $2}')" >> $GITHUB_OUTPUT
+
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ steps.playwright-version.outputs.version }}-chromium
+
+      - name: Install Playwright Browser
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: |
+          cd packages/test
+          npx playwright install --with-deps chromium
+
+      - name: Install Playwright system deps (cache hit)
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: |
+          cd packages/test
+          npx playwright install-deps chromium
 
       - name: Run Multi-Framework Cross-Stack E2E Tests
-        if: ${{ !cancelled() }}
         run: pnpm -F tiny-robot-test test:multi-framework
 
       - name: Upload Playwright Test Report
         uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: playwright-report-${{ github.sha }}
-          path: |
-            packages/test/playwright-report/
-            packages/test/component/playwright-report/
-            packages/test/multi-framework/playwright-report/
+          name: playwright-multi-framework-report-${{ github.sha }}
+          path: packages/test/multi-framework/playwright-report/
           retention-days: 13
