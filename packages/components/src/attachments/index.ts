@@ -10,3 +10,5 @@ const install = function <T>(app: App<T>) {
 Attachments.install = install
 
 export default Attachments as typeof Attachments & { install: typeof install }
+
+// ci subset test
