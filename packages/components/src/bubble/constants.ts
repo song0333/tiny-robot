@@ -77,3 +77,5 @@ export const BubbleRendererMatchPriority = {
   CONTENT: 10,
   ROLE: 20,
 } as const
+
+// path-skip test
