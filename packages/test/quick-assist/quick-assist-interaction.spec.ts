@@ -1,4 +1,5 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
+import type { QuickAssistContext, QuickAssistPlacement, Suggestion } from '../../components/src/vanilla'
 import { dragSelectText, open, pauseClock, popover, select, setupQuickAssist, trigger } from './helpers'
 
 setupQuickAssist()
