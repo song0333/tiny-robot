@@ -6,15 +6,80 @@ on:
   pull_request:
     types: [opened, synchronize, reopened]
 
-# 取消同一 PR 的旧运行
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
-  # 构建组件
+  detect-changes:
+    runs-on: ubuntu-latest
+    outputs:
+      browser: ${{ steps.classify.outputs.browser }}
+      category: ${{ steps.classify.outputs.category }}
+      component: ${{ steps.classify.outputs.component }}
+      playwright_matrix: ${{ steps.classify.outputs.playwright_matrix }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          list-files: json
+          filters: |
+            changed:
+              - '**'
+      - id: classify
+        env:
+          FILES: ${{ steps.filter.outputs.changed_files }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          files = json.loads(os.environ.get('FILES') or '[]')
+          component = ''
+          def single_component(files):
+              comps = set()
+              for f in files:
+                  parts = f.split('/')
+                  if len(parts) > 4 and parts[:3] == ['packages','components','src']:
+                      comps.add(parts[3])
+                  elif len(parts) > 4 and parts[:3] == ['packages','test','component']:
+                      comps.add(parts[3])
+                  else:
+                      return ''
+              if len(comps) != 1:
+                  return ''
+              comp = comps.pop()
+              return comp if os.path.isdir(f'packages/test/component/{comp}') else ''
+          def is_docs(f): return f.startswith('docs/') or f.startswith('engineering/') or f.endswith('.md')
+          def is_workflow(f): return f.startswith('.github/')
+          def is_non_ui(f): return f.startswith(('packages/kit/','packages/cli/','packages/vitepress-plugin-multi-framework-demo/'))
+          if os.environ.get('EVENT') != 'pull_request' or not files:
+              cat, browser = 'full', 'true'
+          elif all(is_docs(f) for f in files):
+              cat, browser = 'docs-only', 'false'
+          elif all(is_workflow(f) for f in files):
+              cat, browser = 'workflow-only', 'false'
+          elif all(is_non_ui(f) for f in files):
+              cat, browser = 'non-ui-only', 'false'
+          elif all(is_docs(f) or is_workflow(f) or is_non_ui(f) for f in files):
+              cat, browser = 'skip-set-only', 'false'
+          else:
+              component = single_component(files)
+              cat, browser = ('single-component', 'true') if component else ('full', 'true')
+          matrix = [{'name':'e2e-1','e2e_shard':'1/2'},{'name':'e2e-2','e2e_shard':'2/2'}]
+          if component:
+              matrix.append({'name':f'component-{component}','component_subset':component})
+          else:
+              matrix += [{'name':f'component-{i}','component_shard':f'{i}/4'} for i in range(1,5)]
+          print(f'category={cat} browser={browser} component={component} files={files}')
+          with open(os.environ['GITHUB_OUTPUT'],'a') as fh:
+              fh.write(f'category={cat}\nbrowser={browser}\ncomponent={component}\n')
+              fh.write(f'playwright_matrix={json.dumps(matrix)}\n')
+          PY
+
   build:
-    # 跳过不需要构建的 PR（仅检查 PR 标题）
     if: |
       !(
         github.event_name == 'pull_request' && (
@@ -25,24 +90,41 @@ jobs:
         )
       )
     uses: ./.github/workflows/pr-ci-build.yml
-    with:
-      skip-playground: true
 
-  # 发布包预览（依赖构建，仅 PR 事件）
-  publish-packages:
+  verify:
     needs: [build]
+    uses: ./.github/workflows/pr-ci-verify.yml
+    with:
+      part: verify
+
+  docs:
+    needs: [build]
+    uses: ./.github/workflows/pr-ci-verify.yml
+    with:
+      part: docs
+
+  package-install:
+    needs: [build]
+    uses: ./.github/workflows/pr-ci-verify.yml
+    with:
+      part: package-install
+
+  publish-packages:
+    needs: [build, verify, docs, package-install]
     if: github.event_name == 'pull_request'
     uses: ./.github/workflows/pr-ci-publish-packages.yml
     with:
       pr-number: ${{ github.event.pull_request.number }}
     secrets: inherit
 
-  # E2E 测试（依赖构建）
   e2e-test:
-    needs: [build]
+    needs: [build, detect-changes]
+    if: needs.detect-changes.outputs.browser == 'true'
     uses: ./.github/workflows/pr-ci-e2e-test.yml
+    with:
+      playwright_matrix: ${{ needs.detect-changes.outputs.playwright_matrix }}
 
-  # 视觉回归基线检查（依赖构建）
   visual-test:
-    needs: [build]
+    needs: [build, detect-changes]
+    if: needs.detect-changes.outputs.browser == 'true'
     uses: ./.github/workflows/pr-ci-visual.yml

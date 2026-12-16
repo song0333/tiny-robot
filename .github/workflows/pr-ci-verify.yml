@@ -1,0 +1,116 @@
+name: 'CI: Verify and Build Docs'
+
+on:
+  workflow_call:
+    inputs:
+      part:
+        description: 'verify | docs | package-install'
+        type: string
+        default: verify
+
+jobs:
+  verify-job:
+    name: ${{ inputs.part }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          package-manager-cache: false
+
+      - name: Get pnpm store directory
+        id: pnpm-cache
+        run: echo "pnpm_cache_dir=$(pnpm store path)" >> $GITHUB_OUTPUT
+
+      - name: Setup pnpm cache
+        uses: actions/cache@v5
+        with:
+          path: ${{ steps.pnpm-cache.outputs.pnpm_cache_dir }}
+          key: ${{ runner.os }}-pnpm-store-${{ hashFiles('**/package.json', 'pnpm-workspace.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-pnpm-store-
+
+      - name: Install dependencies
+        run: pnpm i --no-frozen-lockfile
+
+      - name: Test release scripts
+        if: inputs.part == 'verify'
+        run: pnpm test:release-scripts
+
+      - name: Test kit
+        if: inputs.part == 'verify'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: pnpm -F @opentiny/tiny-robot-kit test
+
+      - name: Test Kit types
+        if: inputs.part == 'verify'
+        run: pnpm -F @opentiny/tiny-robot-kit test:types
+
+      - name: Test CLI
+        if: inputs.part == 'verify'
+        run: pnpm -F @opentiny/tiny-robot-cli test
+
+      - name: Test vanilla theme
+        if: inputs.part == 'verify'
+        run: pnpm -F @opentiny/tiny-robot test:vanilla-theme
+
+      - name: Check multi-framework testing guardrails
+        if: inputs.part == 'verify'
+        run: pnpm test:multi-framework:guards
+
+      - name: Test VitePress multi-framework demo plugin
+        if: inputs.part == 'verify'
+        run: pnpm -F @opentiny/vitepress-plugin-multi-framework-demo test
+
+      - name: Download browser and package build artifacts
+        uses: actions/download-artifact@v7
+        with:
+          name: runtime-${{ github.event.pull_request.head.sha || github.sha }}
+          path: packages
+
+      - name: Test chat
+        if: inputs.part == 'verify'
+        run: pnpm -F @opentiny/tiny-robot-chat test
+
+      - name: Test vanilla
+        if: inputs.part == 'verify'
+        run: pnpm test:vanilla
+
+      - name: Type check component tests
+        if: inputs.part == 'verify'
+        run: pnpm -F tiny-robot-test type-check:ct
+
+      - name: Verify multi-framework tarballs and Vue-free isolation
+        if: inputs.part == 'verify'
+        run: node scripts/verify-multi-framework-tarballs.mjs
+
+      - name: Test npm and pnpm package installation
+        if: inputs.part == 'package-install'
+        run: pnpm test:package-install
+
+      - name: Build docs
+        if: inputs.part == 'docs'
+        run: pnpm -F docs build
+
+      - name: Save PR number
+        if: inputs.part == 'docs' && github.event_name == 'pull_request'
+        run: echo "${{ github.event.pull_request.number }}" > pr_number.txt
+
+      # Keep the artifact name and paths used by the preview deployment.
+      - name: Upload docs preview artifacts
+        if: inputs.part == 'docs'
+        uses: actions/upload-artifact@v6
+        with:
+          name: build-${{ github.event.pull_request.head.sha || github.sha }}
+          path: |
+            docs/dist
+            pr_number.txt
+          retention-days: 1
