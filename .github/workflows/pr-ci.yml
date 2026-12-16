@@ -59,7 +59,7 @@ jobs:
 
   # 发布包预览（依赖构建，仅 PR 事件）
   preview:
-    name: preview
+    name: publish / preview
     needs: [build]
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest

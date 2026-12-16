@@ -62,7 +62,7 @@ jobs:
           retention-days: 13
 
   ct:
-    name: ct (${{ matrix.shard }}/4)
+    name: component (${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:

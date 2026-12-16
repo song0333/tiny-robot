@@ -5,7 +5,7 @@ on:
 
 jobs:
   package-install-job:
-    name: pkg-install
+    name: package-install
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
