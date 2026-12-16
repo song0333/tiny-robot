@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   visual-job:
-    name: visual-test
+    name: visual
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -75,7 +75,7 @@ jobs:
         uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: visual-report-${{ github.sha }}
+          name: visual-report-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: |
             packages/test/visual/playwright-report/
             packages/test/visual/test-results/

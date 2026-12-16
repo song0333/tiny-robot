@@ -1,0 +1,28 @@
+name: 'CI: Docs Build'
+
+on:
+  workflow_call:
+
+jobs:
+  docs-build-job:
+    name: docs
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup
+        uses: ./.github/actions/setup
+
+      - name: Build components
+        run: pnpm build
+
+      - name: Build docs
+        run: pnpm -F docs build
+
+      - name: Upload docs artifacts
+        uses: actions/upload-artifact@v6
+        with:
+          name: docs-${{ github.event.pull_request.head.sha || github.sha }}
+          path: docs/dist
+          retention-days: 1

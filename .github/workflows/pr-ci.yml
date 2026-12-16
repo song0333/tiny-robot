@@ -14,6 +14,7 @@ concurrency:
 jobs:
   # 构建组件
   build:
+    name: build
     # 跳过不需要构建的 PR（仅检查 PR 标题）
     if: |
       !(
@@ -28,21 +29,90 @@ jobs:
     with:
       skip-playground: true
 
+  # 文档构建（与 build 并行，不阻塞 e2e/visual）
+  docs-build:
+    name: build
+    if: |
+      !(
+        github.event_name == 'pull_request' && (
+          contains(github.event.pull_request.title, 'docs:') ||
+          contains(github.event.pull_request.title, 'chore: release') ||
+          startsWith(github.event.pull_request.title, 'v') ||
+          startsWith(github.event.pull_request.title, 'V')
+        )
+      )
+    uses: ./.github/workflows/pr-ci-docs-build.yml
+
+  # 包安装测试（与 build 并行，不阻塞 e2e/visual）
+  package-install-test:
+    name: test
+    if: |
+      !(
+        github.event_name == 'pull_request' && (
+          contains(github.event.pull_request.title, 'docs:') ||
+          contains(github.event.pull_request.title, 'chore: release') ||
+          startsWith(github.event.pull_request.title, 'v') ||
+          startsWith(github.event.pull_request.title, 'V')
+        )
+      )
+    uses: ./.github/workflows/pr-ci-package-install.yml
+
   # 发布包预览（依赖构建，仅 PR 事件）
-  publish-packages:
+  preview:
+    name: publish / preview
     needs: [build]
     if: github.event_name == 'pull_request'
-    uses: ./.github/workflows/pr-ci-publish-packages.yml
-    with:
-      pr-number: ${{ github.event.pull_request.number }}
-    secrets: inherit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup
+        uses: ./.github/actions/setup
+        with:
+          registry-url: 'https://registry.npmjs.org'
+
+      - name: Download build artifacts
+        uses: actions/download-artifact@v7
+        with:
+          name: build-${{ github.event.pull_request.head.sha || github.sha }}
+          path: .
+
+      - name: Publish to pkg.pr.new
+        id: pkg-pr-new
+        run: |
+          npx pkg-pr-new publish \
+            ./packages/components \
+            ./packages/chat \
+            ./packages/kit \
+            ./packages/svgs \
+            --pnpm \
+            --json output.json \
+            --comment=off
+
+      - name: Save pkg.pr.new output
+        run: |
+          if [ -f output.json ]; then
+            cp output.json pkg-pr-new-output.json
+          fi
+
+      - name: Upload pkg.pr.new output
+        uses: actions/upload-artifact@v6
+        with:
+          name: pkg-pr-new-output-${{ github.event.pull_request.head.sha || github.sha }}
+          path: pkg-pr-new-output.json
+          retention-days: 1
+          if-no-files-found: ignore
 
   # E2E 测试（依赖构建）
   e2e-test:
+    name: test
     needs: [build]
     uses: ./.github/workflows/pr-ci-e2e-test.yml
 
   # 视觉回归基线检查（依赖构建）
   visual-test:
+    name: test
     needs: [build]
     uses: ./.github/workflows/pr-ci-visual.yml
+
