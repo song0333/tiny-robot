@@ -171,3 +171,5 @@ Built with ❤️ by the OpenTiny team.
 ---
 
 **Note**: This project is part of the [OpenTiny](https://github.com/opentiny) ecosystem.
+
+<!-- path-skip test -->
