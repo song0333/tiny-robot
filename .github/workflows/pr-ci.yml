@@ -28,6 +28,32 @@ jobs:
     with:
       skip-playground: true
 
+  # 文档构建（与 build 并行，不阻塞 e2e/visual）
+  docs-build:
+    if: |
+      !(
+        github.event_name == 'pull_request' && (
+          contains(github.event.pull_request.title, 'docs:') ||
+          contains(github.event.pull_request.title, 'chore: release') ||
+          startsWith(github.event.pull_request.title, 'v') ||
+          startsWith(github.event.pull_request.title, 'V')
+        )
+      )
+    uses: ./.github/workflows/pr-ci-docs-build.yml
+
+  # 包安装测试（与 build 并行，不阻塞 e2e/visual）
+  package-install-test:
+    if: |
+      !(
+        github.event_name == 'pull_request' && (
+          contains(github.event.pull_request.title, 'docs:') ||
+          contains(github.event.pull_request.title, 'chore: release') ||
+          startsWith(github.event.pull_request.title, 'v') ||
+          startsWith(github.event.pull_request.title, 'V')
+        )
+      )
+    uses: ./.github/workflows/pr-ci-package-install.yml
+
   # 发布包预览（依赖构建，仅 PR 事件）
   publish-packages:
     needs: [build]
