@@ -44,8 +44,8 @@ jobs:
       - name: Download build artifacts
         uses: actions/download-artifact@v7
         with:
-          name: build-${{ github.event.pull_request.head.sha || github.sha }}
-          path: .
+          name: runtime-${{ github.event.pull_request.head.sha || github.sha }}
+          path: packages
 
       - name: Publish to pkg.pr.new
         id: pkg-pr-new
