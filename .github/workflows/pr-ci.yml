@@ -6,15 +6,56 @@ on:
   pull_request:
     types: [opened, synchronize, reopened]
 
-# 取消同一 PR 的旧运行
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
-  # 构建组件
+  detect-changes:
+    runs-on: ubuntu-latest
+    outputs:
+      browser: ${{ steps.classify.outputs.browser }}
+      category: ${{ steps.classify.outputs.category }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          list-files: json
+          filters: |
+            changed:
+              - '**'
+      - id: classify
+        env:
+          FILES: ${{ steps.filter.outputs.changed_files }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          files = json.loads(os.environ.get('FILES') or '[]')
+          def is_docs(f): return f.startswith('docs/') or f.startswith('engineering/') or f.endswith('.md')
+          def is_workflow(f): return f.startswith('.github/')
+          def is_non_ui(f): return f.startswith(('packages/kit/','packages/cli/','packages/vitepress-plugin-multi-framework-demo/'))
+          if os.environ.get('EVENT') != 'pull_request' or not files:
+              cat, browser = 'full', 'true'
+          elif all(is_docs(f) for f in files):
+              cat, browser = 'docs-only', 'false'
+          elif all(is_workflow(f) for f in files):
+              cat, browser = 'workflow-only', 'false'
+          elif all(is_non_ui(f) for f in files):
+              cat, browser = 'non-ui-only', 'false'
+          elif all(is_docs(f) or is_workflow(f) or is_non_ui(f) for f in files):
+              cat, browser = 'skip-set-only', 'false'
+          else:
+              cat, browser = 'full', 'true'
+          print(f'category={cat} browser={browser} files={files}')
+          with open(os.environ['GITHUB_OUTPUT'],'a') as fh:
+              fh.write(f'category={cat}\nbrowser={browser}\n')
+          PY
+
   build:
-    # 跳过不需要构建的 PR（仅检查 PR 标题）
     if: |
       !(
         github.event_name == 'pull_request' && (
@@ -26,7 +67,6 @@ jobs:
       )
     uses: ./.github/workflows/pr-ci-build.yml
 
-  # 文档构建及产物校验与浏览器测试并行
   verify:
     needs: [build]
     uses: ./.github/workflows/pr-ci-verify.yml
@@ -45,7 +85,6 @@ jobs:
     with:
       part: package-install
 
-  # 校验通过后发布包预览（仅 PR 事件）
   publish-packages:
     needs: [build, verify, docs, package-install]
     if: github.event_name == 'pull_request'
@@ -54,12 +93,12 @@ jobs:
       pr-number: ${{ github.event.pull_request.number }}
     secrets: inherit
 
-  # E2E 测试（依赖构建）
   e2e-test:
-    needs: [build]
+    needs: [build, detect-changes]
+    if: needs.detect-changes.outputs.browser == 'true'
     uses: ./.github/workflows/pr-ci-e2e-test.yml
 
-  # 视觉回归基线检查（依赖构建）
   visual-test:
-    needs: [build]
+    needs: [build, detect-changes]
+    if: needs.detect-changes.outputs.browser == 'true'
     uses: ./.github/workflows/pr-ci-visual.yml
