@@ -2,10 +2,15 @@ name: 'CI: Verify and Build Docs'
 
 on:
   workflow_call:
+    inputs:
+      part:
+        description: 'verify | docs | package-install'
+        type: string
+        default: verify
 
 jobs:
   verify-job:
-    name: verify-and-docs
+    name: ${{ inputs.part }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -36,26 +41,33 @@ jobs:
         run: pnpm i --no-frozen-lockfile
 
       - name: Test release scripts
+        if: inputs.part == 'verify'
         run: pnpm test:release-scripts
 
       - name: Test kit
+        if: inputs.part == 'verify'
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: pnpm -F @opentiny/tiny-robot-kit test
 
       - name: Test Kit types
+        if: inputs.part == 'verify'
         run: pnpm -F @opentiny/tiny-robot-kit test:types
 
       - name: Test CLI
+        if: inputs.part == 'verify'
         run: pnpm -F @opentiny/tiny-robot-cli test
 
       - name: Test vanilla theme
+        if: inputs.part == 'verify'
         run: pnpm -F @opentiny/tiny-robot test:vanilla-theme
 
       - name: Check multi-framework testing guardrails
+        if: inputs.part == 'verify'
         run: pnpm test:multi-framework:guards
 
       - name: Test VitePress multi-framework demo plugin
+        if: inputs.part == 'verify'
         run: pnpm -F @opentiny/vitepress-plugin-multi-framework-demo test
 
       - name: Download browser and package build artifacts
@@ -65,29 +77,36 @@ jobs:
           path: packages
 
       - name: Test chat
+        if: inputs.part == 'verify'
         run: pnpm -F @opentiny/tiny-robot-chat test
 
       - name: Test vanilla
+        if: inputs.part == 'verify'
         run: pnpm test:vanilla
 
       - name: Type check component tests
+        if: inputs.part == 'verify'
         run: pnpm -F tiny-robot-test type-check:ct
 
       - name: Verify multi-framework tarballs and Vue-free isolation
+        if: inputs.part == 'verify'
         run: node scripts/verify-multi-framework-tarballs.mjs
 
       - name: Test npm and pnpm package installation
+        if: inputs.part == 'package-install'
         run: pnpm test:package-install
 
       - name: Build docs
+        if: inputs.part == 'docs'
         run: pnpm -F docs build
 
       - name: Save PR number
-        if: github.event_name == 'pull_request'
+        if: inputs.part == 'docs' && github.event_name == 'pull_request'
         run: echo "${{ github.event.pull_request.number }}" > pr_number.txt
 
       # Keep the artifact name and paths used by the preview deployment.
       - name: Upload docs preview artifacts
+        if: inputs.part == 'docs'
         uses: actions/upload-artifact@v6
         with:
           name: build-${{ github.event.pull_request.head.sha || github.sha }}
