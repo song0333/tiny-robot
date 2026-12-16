@@ -16,6 +16,8 @@ jobs:
     outputs:
       browser: ${{ steps.classify.outputs.browser }}
       category: ${{ steps.classify.outputs.category }}
+      component: ${{ steps.classify.outputs.component }}
+      playwright_matrix: ${{ steps.classify.outputs.playwright_matrix }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -35,6 +37,21 @@ jobs:
           python3 - <<'PY'
           import json, os
           files = json.loads(os.environ.get('FILES') or '[]')
+          component = ''
+          def single_component(files):
+              comps = set()
+              for f in files:
+                  parts = f.split('/')
+                  if len(parts) > 4 and parts[:3] == ['packages','components','src']:
+                      comps.add(parts[3])
+                  elif len(parts) > 4 and parts[:3] == ['packages','test','component']:
+                      comps.add(parts[3])
+                  else:
+                      return ''
+              if len(comps) != 1:
+                  return ''
+              comp = comps.pop()
+              return comp if os.path.isdir(f'packages/test/component/{comp}') else ''
           def is_docs(f): return f.startswith('docs/') or f.startswith('engineering/') or f.endswith('.md')
           def is_workflow(f): return f.startswith('.github/')
           def is_non_ui(f): return f.startswith(('packages/kit/','packages/cli/','packages/vitepress-plugin-multi-framework-demo/'))
@@ -49,10 +66,17 @@ jobs:
           elif all(is_docs(f) or is_workflow(f) or is_non_ui(f) for f in files):
               cat, browser = 'skip-set-only', 'false'
           else:
-              cat, browser = 'full', 'true'
-          print(f'category={cat} browser={browser} files={files}')
+              component = single_component(files)
+              cat, browser = ('single-component', 'true') if component else ('full', 'true')
+          matrix = [{'name':'e2e-1','e2e_shard':'1/2'},{'name':'e2e-2','e2e_shard':'2/2'}]
+          if component:
+              matrix.append({'name':f'component-{component}','component_subset':component})
+          else:
+              matrix += [{'name':f'component-{i}','component_shard':f'{i}/4'} for i in range(1,5)]
+          print(f'category={cat} browser={browser} component={component} files={files}')
           with open(os.environ['GITHUB_OUTPUT'],'a') as fh:
-              fh.write(f'category={cat}\nbrowser={browser}\n')
+              fh.write(f'category={cat}\nbrowser={browser}\ncomponent={component}\n')
+              fh.write(f'playwright_matrix={json.dumps(matrix)}\n')
           PY
 
   build:
@@ -97,6 +121,8 @@ jobs:
     needs: [build, detect-changes]
     if: needs.detect-changes.outputs.browser == 'true'
     uses: ./.github/workflows/pr-ci-e2e-test.yml
+    with:
+      playwright_matrix: ${{ needs.detect-changes.outputs.playwright_matrix }}
 
   visual-test:
     needs: [build, detect-changes]
